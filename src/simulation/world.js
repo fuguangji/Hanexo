@@ -1,8 +1,12 @@
 import { findPath } from "./pathfinding.js";
 import {
   BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS, RESOURCE_NODE_DEFINITIONS,
-  buildingAccepts, canFit, createInventory, hasInputs, inventoryUsed, transferDistance
+  canFit, createInventory, hasInputs, inventoryUsed, transferDistance
 } from "./economy.js";
+import {
+  ENERGY_UNIT, acceptsResource, buildingLabel, buildingLockReason, createTechState, extractionExtras,
+  generatorSpec, isBuildingUnlocked, powerFactor, productionProfile
+} from "./tech.js";
 
 const WIDTH = 48;
 const HEIGHT = 32;
@@ -40,6 +44,7 @@ export function createWorld() {
     ],
     transferOrders: [],
     power: { capacity: 0, demand: 0, satisfaction: 1 },
+    tech: createTechState(),
     capturedCells: 0
   };
   for (const structure of world.structures) {
@@ -168,6 +173,7 @@ export function setBuildingPlacement(world, type) {
 export function checkBuild(world, type, x, y) {
   const definition = BUILDING_DEFINITIONS[type];
   if (!definition || type === "hq" || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
+  if (!isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
   if (!isWalkable(world, x, y, null) || world.resourceNodes.some(node => node.x === x && node.y === y)) {
     return { ok: false, reason: "該位置無法建造。" };
   }
@@ -191,6 +197,7 @@ export function buildAt(world, type, x, y) {
   for (const [resource, amount] of Object.entries(check.definition.cost)) check.hq.inventory[resource] -= amount;
   const id = `building-${world.nextEntityId++}`;
   const building = makeBuilding(id, type, "player", x, y, {});
+  building.label = buildingLabel(world, type);
   world.structures.push(building);
   world.cells[y][x].blocked = true;
   setCellOwner(world, x, y, "player");
@@ -250,7 +257,7 @@ export function createTransferOrder(world, fromId, toId, resource, amount) {
   if (!from || !to || from === to || !RESOURCE_DEFINITIONS[resource] || !Number.isFinite(quantity) || quantity <= 0) {
     return { ok: false, reason: "調撥資料不正確。" };
   }
-  if (!buildingAccepts(to.type, resource)) return { ok: false, reason: `${to.label}不接收${RESOURCE_DEFINITIONS[resource].label}。` };
+  if (!acceptsResource(world, to.type, resource)) return { ok: false, reason: `${to.label}不接收${RESOURCE_DEFINITIONS[resource].label}。` };
   if ((from.inventory[resource] || 0) < quantity) return { ok: false, reason: "來源庫存不足。" };
   if (!canFit(to, { [resource]: quantity })) return { ok: false, reason: "目的地庫存空間不足。" };
   from.inventory[resource] -= quantity;
@@ -321,10 +328,10 @@ function powerDemand(world, building, definition) {
     if (extractor.kind === "deposit" && !resolveNode(world, building, extractor.deposit)) return 0;
     if (inventoryUsed(building.inventory) >= building.capacity) return 0;
     if (extractor.inputs && !hasInputs(building.inventory, extractor.inputs)) return 0;
-    return definition.power;
+    return definition.power * powerFactor(world, building.type);
   }
   const active = building.jobs.some(job => job.allocation > 0 && job.state !== "缺少原料" && job.state !== "庫存空間不足");
-  return active ? definition.power : 0;
+  return active ? definition.power * powerFactor(world, building.type) : 0;
 }
 
 function advancePower(world, dt) {
@@ -334,24 +341,35 @@ function advancePower(world, dt) {
   for (const building of world.structures) {
     if (building.owner !== "player") continue;
     const definition = BUILDING_DEFINITIONS[building.type];
-    const generator = definition?.generator;
-    if (generator) {
-      const need = generator.rate * dt;
-      if ((building.inventory[generator.fuel] || 0) + 1e-9 >= need) {
-        capacity += generator.output;
-        running.push({ building, generator, need });
-        building.blockedReason = null;
-      } else {
+    if (definition?.generator) {
+      const spec = generatorSpec(world, building.type, definition.generator);
+      const need = spec.rate * dt;
+      const coolantNeed = spec.coolant * dt;
+      if ((building.inventory[spec.fuel] || 0) + 1e-9 < need) {
         building.load = 0;
-        building.blockedReason = `缺少燃料（${RESOURCE_DEFINITIONS[generator.fuel].label}）`;
+        building.blockedReason = `缺少燃料（${RESOURCE_DEFINITIONS[spec.fuel].label}）`;
+      } else if ((building.inventory.coolant || 0) + 1e-9 < coolantNeed) {
+        building.load = 0;
+        building.blockedReason = "缺少冷凍劑";
+      } else {
+        capacity += spec.output;
+        running.push({ building, spec, need, coolantNeed });
+        building.blockedReason = null;
       }
     }
     demand += powerDemand(world, building, definition);
   }
   const load = capacity > 0 ? Math.min(1, demand / capacity) : 0;
-  for (const { building, generator, need } of running) {
-    building.inventory[generator.fuel] = Math.max(0, building.inventory[generator.fuel] - need * load);
+  for (const { building, spec, need, coolantNeed } of running) {
+    building.inventory[spec.fuel] = Math.max(0, building.inventory[spec.fuel] - need * load);
+    if (coolantNeed) building.inventory.coolant = Math.max(0, building.inventory.coolant - coolantNeed * load);
     building.load = load;
+    // 政策副產物：以實際發電量換算，放進發電廠自己的庫存（滿了就捨棄）。
+    const produced = spec.output * load * ENERGY_UNIT * dt;
+    const extras = { techPoints: spec.tech * produced, steel: spec.steel * produced };
+    for (const [resource, amount] of Object.entries(extras)) {
+      if (amount > 0 && canFit(building, { [resource]: amount })) building.inventory[resource] = (building.inventory[resource] || 0) + amount;
+    }
   }
   world.power = { capacity, demand, satisfaction: demand <= 0 ? 1 : Math.min(1, capacity / demand) };
 }
@@ -383,6 +401,9 @@ function advanceExtraction(world, dt) {
         for (const [input, amount] of Object.entries(unitInputs)) building.inventory[input] -= amount;
         if (node) node.amount = Math.max(0, node.amount - 1);
         building.inventory[resource] = (building.inventory[resource] || 0) + 1;
+        for (const [extra, amount] of Object.entries(extractionExtras(world, building.type))) {
+          if (canFit(building, { [extra]: amount })) building.inventory[extra] = (building.inventory[extra] || 0) + amount;
+        }
         building.extractProgress -= 1;
       }
     }
@@ -415,25 +436,26 @@ function advanceProduction(world, dt) {
         job.state = "電力不足";
         continue;
       }
-      const work = dt * building.productionCapacity * (job.allocation / 100) * building.quality * (powerNeeded ? world.power.satisfaction : 1);
+      const profile = productionProfile(world, building, recipe);
+      const work = dt * profile.speed * building.productionCapacity * (job.allocation / 100) * building.quality * (powerNeeded ? world.power.satisfaction : 1);
       job.progress = Math.min(recipe.duration, job.progress + work);
       if (job.progress + 1e-9 < recipe.duration) {
         job.state = "working";
         continue;
       }
-      const outputs = { ...recipe.outputs };
-      for (const [resource, amount] of Object.entries(recipe.byproducts)) outputs[resource] = (outputs[resource] || 0) + amount;
-      if (!hasInputs(building.inventory, recipe.inputs)) {
+      const outputs = { ...profile.outputs };
+      for (const [resource, amount] of Object.entries(profile.byproducts)) outputs[resource] = (outputs[resource] || 0) + amount;
+      if (!hasInputs(building.inventory, profile.inputs)) {
         job.progress = recipe.duration;
         job.state = "缺少原料";
         continue;
       }
-      if (!canFitAfterInputs(building, recipe.inputs, outputs)) {
+      if (!canFitAfterInputs(building, profile.inputs, outputs)) {
         job.progress = recipe.duration;
         job.state = "庫存空間不足";
         continue;
       }
-      for (const [resource, amount] of Object.entries(recipe.inputs)) building.inventory[resource] = (building.inventory[resource] || 0) - amount;
+      for (const [resource, amount] of Object.entries(profile.inputs)) building.inventory[resource] = (building.inventory[resource] || 0) - amount;
       for (const [resource, amount] of Object.entries(outputs)) building.inventory[resource] = (building.inventory[resource] || 0) + amount;
       job.progress = 0;
       job.state = "working";

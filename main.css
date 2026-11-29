@@ -276,3 +276,18 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
+
+/* ---------- 科技樹與政策 ---------- */
+.tech-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 0 8px; font-size: .82rem; color: var(--muted); }
+.tech-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-top: 1px solid var(--edge); }
+.tech-info { display: grid; gap: 2px; min-width: 0; }
+.tech-info strong { font-size: .86rem; }
+.tech-info small { color: var(--muted); font-size: .72rem; line-height: 1.5; }
+.tech-info .warn-text { color: #e0b867; }
+.tech-state { flex: none; color: var(--ok); font-size: .74rem; font-weight: 700; }
+.tech-row.locked .tech-info, .tech-row.pending .tech-info { opacity: .6; }
+.tech-row.active { box-shadow: inset 3px 0 0 var(--ok); padding-left: 8px; }
+.tiny-button.wide { min-width: 58px; padding: 0 10px; }
+.tiny-button:disabled { opacity: .45; cursor: not-allowed; }
+.build-button.locked { opacity: .45; border-bottom-color: #3a423e; }
+.build-button.locked small { color: #e0b867; }

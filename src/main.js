@@ -5,6 +5,8 @@ import {
 import { createRenderer } from "./render/renderer.js";
 import { createInputController } from "./input/controller.js";
 import { createInspector } from "./ui/inspector.js";
+import { createTechPanel } from "./ui/tech-panel.js";
+import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
 import { BUILDING_ORDER } from "./simulation/economy.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
@@ -124,6 +126,15 @@ const inspector = createInspector({
   isInspectorOpen: () => $("#inspector-panel").open,
   isLogisticsOpen: () => $("#logistics-panel").open
 });
+
+const techPanel = createTechPanel({
+  root: $("#tech-root"),
+  getWorld: () => world,
+  notify: showNotice,
+  onWorldChange: () => updateHud(true),
+  isOpen: () => $("#tech-panel").open
+});
+$("#tech-panel").addEventListener("toggle", () => techPanel.refresh(true));
 
 // ---------- 遊戲流程 ----------
 function startPersonalGame() {
@@ -284,6 +295,11 @@ function updateBuildPreview() {
 }
 
 function setBuildMode(type) {
+  if (world && type && !isBuildingUnlocked(world, type)) {
+    say(`${getBuildingDefinitions()[type].label}：${buildingLockReason(world, type)}。`);
+    showNotice(buildingLockReason(world, type));
+    return;
+  }
   buildMode = buildMode === type ? null : type;
   if (buildMode) { moveMode = false; closeDrawerOnMobile(); say(`建造模式：${getBuildingDefinitions()[buildMode].label}。點擊地圖空地放置。`); }
   updateControls();
@@ -301,7 +317,7 @@ function updateControls() {
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   });
-  buildMenu.refresh(world ? (getHQ(world)?.inventory || {}) : {}, buildMode);
+  buildMenu.refresh(world ? (getHQ(world)?.inventory || {}) : {}, buildMode, world);
   $("#cancel-build").hidden = !buildMode;
   $("#build-hint").textContent = buildMode
     ? `建造模式：${getBuildingDefinitions()[buildMode].label}。點擊地圖空地放置，按 Esc 取消。`
@@ -329,7 +345,8 @@ function updateHud(force = false) {
   const entries = Object.entries(stats.hqInventory).filter(([, amount]) => amount > 0.001);
   const { capacity, demand, satisfaction } = stats.power;
   const signature = entries.map(([key, amount]) => `${key}:${formatAmount(amount)}`).join("|") + `|P${capacity}/${demand}/${satisfaction.toFixed(2)}`;
-  buildMenu.refresh(stats.hqInventory, buildMode);
+  buildMenu.refresh(stats.hqInventory, buildMode, world);
+  techPanel.refresh(force);
   if (!force && signature === resourceSignature) return;
   resourceSignature = signature;
   const strip = $("#resource-strip");

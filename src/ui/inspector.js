@@ -2,7 +2,7 @@ import {
   addProductionJob, removeProductionJob, adjustProductionAllocation, createTransferOrder, setBuildingOutput,
   getSelectedEntities, getRecipeDefinitions, getResourceDefinitions, getBuildingDefinitions
 } from "../simulation/world.js";
-import { buildingAccepts } from "../simulation/economy.js";
+import { acceptsResource, generatorSpec, powerFactor } from "../simulation/tech.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 
 
@@ -109,11 +109,13 @@ export function createInspector({ root, transferSection, transferForm, hint, get
       if (extractor.inputs) root.append(el("p", "muted-copy", `每產出 1 單位消耗：${Object.entries(extractor.inputs).map(([r, n]) => `${resources[r].label} ${n}`).join("、")}`));
     }
     if (definition.generator) {
-      const { output, fuel } = definition.generator;
+      const spec = generatorSpec(world, building.type, definition.generator);
       root.append(el("p", "sub-label", "發電"));
-      root.append(el("p", "muted-copy", `額定 ${output}　負載 ${Math.round(building.load * 100)}%　燃料：${resources[fuel].label}`));
+      const fuels = [resources[spec.fuel].label, spec.coolant ? resources.coolant.label : null].filter(Boolean).join("＋");
+      root.append(el("p", "muted-copy", `額定 ${Number(spec.output.toFixed(1))}　負載 ${Math.round(building.load * 100)}%　燃料：${fuels}`));
     } else if (definition.power) {
-      root.append(el("p", "muted-copy", `用電 ${definition.power}　電網滿足率 ${Math.round(world.power.satisfaction * 100)}%`));
+      const power = Number((definition.power * powerFactor(world, building.type)).toFixed(1));
+      root.append(el("p", "muted-copy", `用電 ${power}　電網滿足率 ${Math.round(world.power.satisfaction * 100)}%`));
     }
     if (definition.station) {
       const { ammo, range, optionalAmmo } = definition.station;
@@ -211,7 +213,7 @@ export function createInspector({ root, transferSection, transferForm, hint, get
     // 只列出目的地會接收的資源。
     const fillResources = () => {
       const destination = destinations.find(item => item.id === to.value);
-      const usable = available.filter(resource => destination && buildingAccepts(destination.type, resource));
+      const usable = available.filter(resource => destination && acceptsResource(getWorld(), destination.type, resource));
       what.replaceChildren();
       for (const resource of usable) {
         const option = el("option", "", `${resources[resource]?.label || resource}（${Math.floor(source.inventory[resource])}）`);

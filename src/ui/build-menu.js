@@ -1,4 +1,5 @@
 import { BUILDING_CATEGORIES, BUILDING_DEFINITIONS, BUILDING_ORDER, RESOURCE_DEFINITIONS } from "../simulation/economy.js";
+import { buildingLockReason, isBuildingUnlocked } from "../simulation/tech.js";
 import { el } from "./dom.js";
 
 const costText = cost => Object.entries(cost).map(([resource, amount]) => `${RESOURCE_DEFINITIONS[resource]?.label || resource} ${amount}`).join(" · ") || "免費";
@@ -34,8 +35,13 @@ export function createBuildMenu({ root, onSelect }) {
   }
 
   return {
-    refresh(hqInventory, activeType) {
+    refresh(hqInventory, activeType, world = null) {
       for (const [type, button] of buttons) {
+        const locked = Boolean(world) && !isBuildingUnlocked(world, type);
+        button.classList.toggle("locked", locked);
+        const note = el("small", "", locked ? buildingLockReason(world, type) : costText(BUILDING_DEFINITIONS[type].cost));
+        const current = button.querySelector("small");
+        if (current.textContent !== note.textContent) current.textContent = note.textContent;
         const affordable = Object.entries(BUILDING_DEFINITIONS[type].cost).every(([resource, amount]) => (hqInventory[resource] || 0) + 1e-9 >= amount);
         button.classList.toggle("active", type === activeType);
         button.classList.toggle("unaffordable", !affordable);

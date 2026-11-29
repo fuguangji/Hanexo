@@ -7,9 +7,11 @@ import {
 import {
   BUILDING_DEFINITIONS, BUILDING_CATEGORIES, BUILDING_ORDER, RECIPES, RESOURCE_DEFINITIONS, acceptedResources, buildingAccepts
 } from "../src/simulation/economy.js";
+import { unlockAllTech } from "../src/simulation/tech.js";
 
+const unlockedWorld = () => { const world = createWorld(); unlockAllTech(world); return world; };
 const richWorld = () => {
-  const world = createWorld();
+  const world = unlockedWorld();
   const hq = getHQ(world);
   hq.capacity = 1e9;
   for (const resource of Object.keys(RESOURCE_DEFINITIONS)) hq.inventory[resource] = 5000;
@@ -86,7 +88,7 @@ test("deposit buildings need the right deposit nearby, surface mines do not", ()
 });
 
 test("checkBuild lists exactly what is missing and spends nothing", () => {
-  const world = createWorld();
+  const world = unlockedWorld();
   const hq = getHQ(world);
   hq.inventory.wood = 20;
   const result = checkBuild(world, "steelworks", 10, 6);
