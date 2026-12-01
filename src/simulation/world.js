@@ -1,4 +1,7 @@
 import { findPath } from "./pathfinding.js";
+import { inside, isWalkable, setCellOwner } from "./grid.js";
+import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
+import { advanceAI, createAIState } from "./ai.js";
 import {
   BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS, RESOURCE_NODE_DEFINITIONS,
   canFit, createInventory, hasInputs, inventoryUsed, transferDistance
@@ -13,7 +16,7 @@ const HEIGHT = 32;
 const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 
-export function createWorld() {
+export function createWorld({ enemyAI = false } = {}) {
   const world = {
     width: WIDTH,
     height: HEIGHT,
@@ -26,13 +29,13 @@ export function createWorld() {
       Array.from({ length: WIDTH }, (_, x) => ({ terrain: terrainAt(x, y), blocked: false, owner: null }))
     ),
     units: [
-      makeUnit("u-1", "偵察小隊", 6, 15),
-      makeUnit("u-2", "防衛小隊", 6, 17),
-      makeUnit("u-3", "機動小隊", 8, 16)
+      createUnit("u-1", "偵察小隊", 6, 15),
+      createUnit("u-2", "防衛小隊", 6, 17),
+      createUnit("u-3", "機動小隊", 8, 16)
     ],
     structures: [
       makeBuilding("hq-player", "hq", "player", 4, 16, { wood: 300, stone: 250, iron: 70, copper: 20, oil: 20 }),
-      makeBuilding("hq-enemy", "hq", "enemy", 43, 16, {}, "敵方總指揮部"),
+      makeBuilding("hq-enemy", "hq", "enemy", 43, 16, { wood: 300, stone: 250, iron: 70, copper: 20, oil: 20 }, "敵方總指揮部"),
       makeBuilding("outpost-1", "outpost", "neutral", 24, 7, {}, "北部據點"),
       makeBuilding("outpost-2", "outpost", "neutral", 24, 25, {}, "南部據點")
     ],
@@ -44,27 +47,19 @@ export function createWorld() {
     ],
     transferOrders: [],
     power: { capacity: 0, demand: 0, satisfaction: 1 },
+    powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
     tech: createTechState(),
+    effects: [],
+    ai: enemyAI ? createAIState() : null,
     capturedCells: 0
   };
+  // 敵方只套用基礎規則：不受玩家政策影響。
+  world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   for (const structure of world.structures) {
     world.cells[structure.y][structure.x].blocked = true;
     setCellOwner(world, structure.x, structure.y, structure.owner);
   }
   return world;
-}
-
-// 玩家控制格數隨所有權變動即時維護，不必每個模擬步長掃描整張地圖。
-function setCellOwner(world, x, y, owner) {
-  const cell = world.cells[y][x];
-  if (cell.owner === owner) return;
-  if (cell.owner === "player") world.capturedCells -= 1;
-  if (owner === "player") world.capturedCells += 1;
-  cell.owner = owner;
-}
-
-function makeUnit(id, name, x, y) {
-  return { id, name, x, y, owner: "player", hp: 100, maxHp: 100, state: "idle", path: [], moveProgress: 0 };
 }
 
 function makeBuilding(id, type, owner, x, y, inventory = {}, customLabel = null) {
@@ -74,7 +69,8 @@ function makeBuilding(id, type, owner, x, y, inventory = {}, customLabel = null)
     inventory: createInventory(inventory), capacity: definition.capacity || 1000,
     reservedIncoming: 0, jobs: [], recipes: definition.recipes || [], productionCapacity: definition.productionCapacity || 0,
     output: definition.extractor ? Object.keys(definition.extractor.outputs)[0] : null,
-    load: 0, extractProgress: 0, level: 1, quality: 1, blockedReason: null, node: null
+    load: 0, extractProgress: 0, level: 1, quality: 1, blockedReason: null, node: null,
+    hp: buildingMaxHp(type), maxHp: buildingMaxHp(type), cd: 0, training: null
   };
 }
 
@@ -170,10 +166,10 @@ export function setBuildingPlacement(world, type) {
   return Boolean(BUILDING_DEFINITIONS[type] && type !== "hq");
 }
 
-export function checkBuild(world, type, x, y) {
+export function checkBuild(world, type, x, y, owner = "player") {
   const definition = BUILDING_DEFINITIONS[type];
   if (!definition || type === "hq" || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
-  if (!isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
+  if (owner === "player" && !isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
   if (!isWalkable(world, x, y, null) || world.resourceNodes.some(node => node.x === x && node.y === y)) {
     return { ok: false, reason: "該位置無法建造。" };
   }
@@ -182,7 +178,7 @@ export function checkBuild(world, type, x, y) {
   if (extractor?.kind === "deposit" && !findNearbyDeposit(world, extractor.deposit, x, y)) {
     return { ok: false, reason: `${definition.label}必須建在${RESOURCE_NODE_DEFINITIONS[extractor.deposit].label}附近（3 格內）。` };
   }
-  const hq = world.structures.find(item => item.id === "hq-player");
+  const hq = world.structures.find(item => item.id === `hq-${owner}`);
   if (!hq) return { ok: false, reason: "找不到總部。" };
   const missing = Object.entries(definition.cost)
     .filter(([resource, amount]) => (hq.inventory[resource] || 0) < amount)
@@ -191,18 +187,20 @@ export function checkBuild(world, type, x, y) {
   return { ok: true, hq, definition };
 }
 
-export function buildAt(world, type, x, y) {
-  const check = checkBuild(world, type, x, y);
+export function buildAt(world, type, x, y, owner = "player") {
+  const check = checkBuild(world, type, x, y, owner);
   if (!check.ok) return check;
   for (const [resource, amount] of Object.entries(check.definition.cost)) check.hq.inventory[resource] -= amount;
   const id = `building-${world.nextEntityId++}`;
-  const building = makeBuilding(id, type, "player", x, y, {});
-  building.label = buildingLabel(world, type);
+  const building = makeBuilding(id, type, owner, x, y, {});
+  building.label = owner === "player" ? buildingLabel(world, type) : BUILDING_DEFINITIONS[type].label;
   world.structures.push(building);
   world.cells[y][x].blocked = true;
-  setCellOwner(world, x, y, "player");
-  world.selectedBuildingId = id;
-  world.selectedUnitIds = [];
+  setCellOwner(world, x, y, owner);
+  if (owner === "player") {
+    world.selectedBuildingId = id;
+    world.selectedUnitIds = [];
+  }
   return { ok: true, building };
 }
 
@@ -214,7 +212,7 @@ function findNearbyDeposit(world, deposit, x, y) {
 
 /** 選擇礦井／煉礦場要開採的資源。 */
 export function setBuildingOutput(world, buildingId, resource) {
-  const building = world.structures.find(item => item.id === buildingId && item.owner === "player");
+  const building = world.structures.find(item => item.id === buildingId && (item.owner === "player" || item.owner === "enemy"));
   const outputs = building && BUILDING_DEFINITIONS[building.type].extractor?.outputs;
   if (!outputs || !(resource in outputs)) return { ok: false, reason: "此建築無法開採該資源。" };
   building.output = resource;
@@ -223,7 +221,7 @@ export function setBuildingOutput(world, buildingId, resource) {
 }
 
 export function addProductionJob(world, buildingId, recipeId) {
-  const building = world.structures.find(item => item.id === buildingId && item.owner === "player" && item.recipes.length > 0);
+  const building = world.structures.find(item => item.id === buildingId && item.owner !== "neutral" && item.recipes.length > 0);
   const recipe = RECIPES[recipeId];
   if (!building || !recipe) return { ok: false, reason: "找不到工廠或配方。" };
   if (!building.recipes.includes(recipeId)) return { ok: false, reason: `${building.label}無法生產${recipe.label}。` };
@@ -251,13 +249,14 @@ export function adjustProductionAllocation(world, buildingId, recipeId, delta) {
   return true;
 }
 export function createTransferOrder(world, fromId, toId, resource, amount) {
-  const from = world.structures.find(item => item.id === fromId && item.owner === "player");
-  const to = world.structures.find(item => item.id === toId && item.owner === "player");
+  const from = world.structures.find(item => item.id === fromId && (item.owner === "player" || item.owner === "enemy"));
+  const to = world.structures.find(item => item.id === toId);
+  if (to && from && to.owner !== from.owner) return { ok: false, reason: "只能在同一陣營的建築之間調撥。" };
   const quantity = Math.floor(Number(amount));
   if (!from || !to || from === to || !RESOURCE_DEFINITIONS[resource] || !Number.isFinite(quantity) || quantity <= 0) {
     return { ok: false, reason: "調撥資料不正確。" };
   }
-  if (!acceptsResource(world, to.type, resource)) return { ok: false, reason: `${to.label}不接收${RESOURCE_DEFINITIONS[resource].label}。` };
+  if (!acceptsResource(viewOf(world, to), to.type, resource)) return { ok: false, reason: `${to.label}不接收${RESOURCE_DEFINITIONS[resource].label}。` };
   if ((from.inventory[resource] || 0) < quantity) return { ok: false, reason: "來源庫存不足。" };
   if (!canFit(to, { [resource]: quantity })) return { ok: false, reason: "目的地庫存空間不足。" };
   from.inventory[resource] -= quantity;
@@ -273,7 +272,10 @@ export function createTransferOrder(world, fromId, toId, resource, amount) {
 export function advanceWorld(world, dt) {
   if (!Number.isFinite(dt) || dt <= 0) return;
   world.elapsedSeconds += dt;
+  advanceAI(world, dt);
   advanceUnits(world, dt);
+  advanceCombat(world, dt);
+  advanceTraining(world, dt);
   advancePower(world, dt);
   advanceExtraction(world, dt);
   advanceProduction(world, dt);
@@ -288,7 +290,8 @@ function advanceUnits(world, dt) {
       unit.state = "idle";
       continue;
     }
-    unit.moveProgress += dt;
+    if (unit.stun > 0) continue;
+    unit.moveProgress += unit.slow > 0 ? dt * 0.5 : dt;
     while (unit.moveProgress >= MOVE_INTERVAL && unit.path.length) {
       unit.moveProgress -= MOVE_INTERVAL;
       const next = unit.path[0];
@@ -319,30 +322,39 @@ function resolveNode(world, building, deposit) {
   return building.node;
 }
 
-// ---------- 電網：單一全域電網 ----------
+const OWNERS = ["player", "enemy"];
+/** 玩家適用政策；敵方只套用基礎規則。 */
+const viewOf = (world, building) => (building.owner === "player" ? world : world.enemyView);
+
+// ---------- 電網：每個陣營各一張全域電網 ----------
 // 發電廠燃燒自身庫存的燃料；耗電建築依「供電 / 需求」比例運轉。
 function powerDemand(world, building, definition) {
-  if (!definition?.power || building.owner !== "player") return 0;
+  if (!definition?.power || !OWNERS.includes(building.owner)) return 0;
   const extractor = definition.extractor;
   if (extractor) {
     if (extractor.kind === "deposit" && !resolveNode(world, building, extractor.deposit)) return 0;
     if (inventoryUsed(building.inventory) >= building.capacity) return 0;
     if (extractor.inputs && !hasInputs(building.inventory, extractor.inputs)) return 0;
-    return definition.power * powerFactor(world, building.type);
+    return definition.power * powerFactor(viewOf(world, building), building.type);
   }
   const active = building.jobs.some(job => job.allocation > 0 && job.state !== "缺少原料" && job.state !== "庫存空間不足");
-  return active ? definition.power * powerFactor(world, building.type) : 0;
+  return active ? definition.power * powerFactor(viewOf(world, building), building.type) : 0;
 }
 
 function advancePower(world, dt) {
+  for (const owner of OWNERS) advanceOwnerPower(world, dt, owner);
+  world.power = world.powers.player;
+}
+
+function advanceOwnerPower(world, dt, owner) {
   let capacity = 0;
   let demand = 0;
   const running = [];
   for (const building of world.structures) {
-    if (building.owner !== "player") continue;
+    if (building.owner !== owner) continue;
     const definition = BUILDING_DEFINITIONS[building.type];
     if (definition?.generator) {
-      const spec = generatorSpec(world, building.type, definition.generator);
+      const spec = generatorSpec(viewOf(world, building), building.type, definition.generator);
       const need = spec.rate * dt;
       const coolantNeed = spec.coolant * dt;
       if ((building.inventory[spec.fuel] || 0) + 1e-9 < need) {
@@ -371,15 +383,15 @@ function advancePower(world, dt) {
       if (amount > 0 && canFit(building, { [resource]: amount })) building.inventory[resource] = (building.inventory[resource] || 0) + amount;
     }
   }
-  world.power = { capacity, demand, satisfaction: demand <= 0 ? 1 : Math.min(1, capacity / demand) };
+  world.powers[owner] = { capacity, demand, satisfaction: demand <= 0 ? 1 : Math.min(1, capacity / demand) };
 }
 
 function advanceExtraction(world, dt) {
-  const satisfaction = world.power.satisfaction;
   for (const building of world.structures) {
     const definition = BUILDING_DEFINITIONS[building.type];
     const extractor = definition?.extractor;
-    if (!extractor || building.owner !== "player") continue;
+    if (!extractor || !OWNERS.includes(building.owner)) continue;
+    const satisfaction = world.powers[building.owner].satisfaction;
     const resource = building.output;
     const node = extractor.kind === "deposit" ? (building.node = resolveNode(world, building, extractor.deposit)) : null;
     const powered = definition.power ? satisfaction : 1;
@@ -401,7 +413,7 @@ function advanceExtraction(world, dt) {
         for (const [input, amount] of Object.entries(unitInputs)) building.inventory[input] -= amount;
         if (node) node.amount = Math.max(0, node.amount - 1);
         building.inventory[resource] = (building.inventory[resource] || 0) + 1;
-        for (const [extra, amount] of Object.entries(extractionExtras(world, building.type))) {
+        for (const [extra, amount] of Object.entries(extractionExtras(viewOf(world, building), building.type))) {
           if (canFit(building, { [extra]: amount })) building.inventory[extra] = (building.inventory[extra] || 0) + amount;
         }
         building.extractProgress -= 1;
@@ -415,7 +427,7 @@ function advanceExtraction(world, dt) {
 function advanceStations(world) {
   for (const building of world.structures) {
     const station = BUILDING_DEFINITIONS[building.type]?.station;
-    if (!station || building.owner !== "player") continue;
+    if (!station || !OWNERS.includes(building.owner)) continue;
     const stock = station.ammo.reduce((sum, resource) => sum + (building.inventory[resource] || 0), 0);
     building.ready = station.optionalAmmo || stock >= 1;
     building.blockedReason = building.ready ? null : (station.aircraft ? "沒有停放飛機" : "缺少彈藥");
@@ -424,20 +436,21 @@ function advanceStations(world) {
 
 function advanceProduction(world, dt) {
   for (const building of world.structures) {
-    if (!building.recipes.length || building.owner !== "player") continue;
+    if (!building.recipes.length || !OWNERS.includes(building.owner)) continue;
     const powerNeeded = BUILDING_DEFINITIONS[building.type].power > 0;
+    const satisfaction = world.powers[building.owner].satisfaction;
     for (const job of building.jobs) {
       const recipe = RECIPES[job.recipeId];
       if (!recipe || job.allocation <= 0) {
         job.state = "paused";
         continue;
       }
-      if (powerNeeded && world.power.satisfaction <= 1e-9) {
+      if (powerNeeded && satisfaction <= 1e-9) {
         job.state = "電力不足";
         continue;
       }
-      const profile = productionProfile(world, building, recipe);
-      const work = dt * profile.speed * building.productionCapacity * (job.allocation / 100) * building.quality * (powerNeeded ? world.power.satisfaction : 1);
+      const profile = productionProfile(viewOf(world, building), building, recipe);
+      const work = dt * profile.speed * building.productionCapacity * (job.allocation / 100) * building.quality * (powerNeeded ? satisfaction : 1);
       job.progress = Math.min(recipe.duration, job.progress + work);
       if (job.progress + 1e-9 < recipe.duration) {
         job.state = "working";
@@ -497,7 +510,7 @@ function updateCaptures(world) {
     }
   }
   const enemyHQ = world.structures.find(item => item.id === "hq-enemy");
-  if (enemyHQ && world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - enemyHQ.x) + Math.abs(unit.y - enemyHQ.y) <= 1)) {
+  if (!world.winner && enemyHQ && enemyHQ.owner === "enemy" && world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - enemyHQ.x) + Math.abs(unit.y - enemyHQ.y) <= 1)) {
     enemyHQ.owner = "player";
     setCellOwner(world, enemyHQ.x, enemyHQ.y, "player");
     world.winner = "player";
@@ -528,11 +541,3 @@ export function getBuildingDefinitions() { return BUILDING_DEFINITIONS; }
 export function getRecipeDefinitions() { return RECIPES; }
 export function getResourceDefinitions() { return RESOURCE_DEFINITIONS; }
 export function getResourceNodeDefinitions() { return RESOURCE_NODE_DEFINITIONS; }
-
-function isWalkable(world, x, y, ignoreUnitId) {
-  if (!inside(world, x, y)) return false;
-  const cell = world.cells[y][x];
-  if (cell.terrain === "water" || cell.blocked) return false;
-  return !world.units.some(unit => unit.id !== ignoreUnitId && unit.x === x && unit.y === y);
-}
-function inside(world, x, y) { return x >= 0 && y >= 0 && x < world.width && y < world.height; }

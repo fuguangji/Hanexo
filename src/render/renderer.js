@@ -178,9 +178,13 @@ export function createRenderer(canvas) {
     }
     drawStationRange(world, tile);
     const selected = new Set(world.selectedUnitIds);
+    for (const structure of world.structures) {
+      if (structure.hp < structure.maxHp && visible(structure.x, structure.y)) drawHealthBar(structure.x, structure.y, structure.hp / structure.maxHp, tile, 0.9);
+    }
     for (const unit of world.units) {
       if (visible(unit.x, unit.y)) drawUnit(unit, tile, selected.has(unit.id));
     }
+    for (const effect of world.effects || []) drawEffect(effect, tile);
     if (hoverCell && !buildPreview && tile >= 12) drawCellOutline(hoverCell.x, hoverCell.y, tile, "rgba(255, 240, 196, .35)");
     if (buildPreview) drawBuildPreview(tile);
     if (selectionRect) {
@@ -261,11 +265,35 @@ export function createRenderer(canvas) {
     }
     ctx.beginPath();
     ctx.arc(cx, cy, tile * (selected ? 0.34 : 0.27), 0, Math.PI * 2);
-    ctx.fillStyle = PALETTE.player;
+    ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
     ctx.fill();
     ctx.lineWidth = selected ? 3 : 1.5;
     ctx.strokeStyle = selected ? "#ffffff" : "#3a2a12";
     ctx.stroke();
+    if (unit.hp < unit.maxHp) drawHealthBar(unit.x, unit.y + 0.15, unit.hp / unit.maxHp, tile, 0.7);
+  }
+
+  function drawHealthBar(cellX, cellY, ratio, tile, width) {
+    if (tile < 12) return;
+    const w = tile * width;
+    const x = camera.x + (cellX + 0.5) * tile - w / 2;
+    const y = camera.y + cellY * tile - Math.max(3, tile * 0.1);
+    ctx.fillStyle = "rgba(0,0,0,.65)";
+    ctx.fillRect(x, y, w, Math.max(3, tile * 0.09));
+    ctx.fillStyle = ratio > 0.5 ? "#6fcf7f" : ratio > 0.25 ? "#e2b53a" : "#d9503a";
+    ctx.fillRect(x, y, w * Math.max(0, ratio), Math.max(3, tile * 0.09));
+  }
+
+  const EFFECT_COLORS = { unit: "#ffe9a8", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a" };
+  function drawEffect(effect, tile) {
+    ctx.strokeStyle = EFFECT_COLORS[effect.kind] || "#ffffff";
+    ctx.lineWidth = effect.kind === "flamethrower" ? Math.max(2, tile * 0.18) : Math.max(1, tile * 0.07);
+    ctx.globalAlpha = Math.min(1, effect.ttl / 0.12);
+    ctx.beginPath();
+    ctx.moveTo(camera.x + (effect.x1 + 0.5) * tile, camera.y + (effect.y1 + 0.5) * tile);
+    ctx.lineTo(camera.x + (effect.x2 + 0.5) * tile, camera.y + (effect.y2 + 0.5) * tile);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
   }
 
   function screenToCell(clientX, clientY) {

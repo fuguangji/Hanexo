@@ -42,7 +42,7 @@ const PENDING_COMBAT = "需要戰鬥系統（M5）";
  * （戰鬥、運輸機、視野…），不能啟用，介面會標示原因。
  */
 export const POLICIES = [
-  // —— 已生效 ——
+  // —— 已生效 ——（戰鬥系統上線後，下面標「戰鬥」的 3 項也已生效）
   { id: "powerRevolution", label: "電力革命", requires: "oil", cost: 5, implemented: true, description: "發電廠效率 -50%，但額外產出相當於發電量 10% 的技術點。" },
   { id: "steelAge", label: "煉鋼時代", requires: "steel", cost: 6, implemented: true, description: "發電廠效率 -50%，並產出相當於發電量 30% 的鋼。" },
   { id: "biomass", label: "生質能源發電廠", requires: "oil", cost: 5, implemented: true, description: "火力發電廠改名為「生質能電廠」，不再消耗石油，改用 2 倍用量的木頭。" },
@@ -59,17 +59,17 @@ export const POLICIES = [
   { id: "chainBoost", label: "生產鏈加速", requires: "jet", cost: 10, implemented: true, description: "相鄰於機場的戰機工廠與空戰導彈工廠產能 +100%；若同時啟用「廢液回收」，消耗物資 -50%。" },
   // —— 僅記錄（尚無對應系統）——
   { id: "electricAircraft", label: "電動飛機", requires: "jet", cost: 6, implemented: false, pending: "需要運輸機與自動物流（M4）", description: "運輸機消耗電池而非石油。" },
-  { id: "cryoRecycle", label: "急速冷凍保存", requires: "cooling", cost: 6, implemented: false, pending: PENDING_COMBAT, description: "帶有冷凍效果而死亡的敵人，提供其血量 10% 的技術點。" },
+  { id: "cryoRecycle", label: "急速冷凍保存", requires: "cooling", cost: 6, implemented: true, description: "帶有冷凍效果而死亡的敵人，提供其血量 10% 的技術點。" },
   { id: "amateurPlant", label: "業餘發電廠", requires: "oil", cost: 5, implemented: false, pending: PENDING_COMBAT, description: "火焰噴射器攻擊時額外發電，為火力發電廠的 20%。" },
-  { id: "coolingChip", label: "致冷晶片", requires: "cooling", cost: 8, implemented: false, pending: PENDING_COMBAT, description: "鐵絲網耗電量 +100%，但攻擊傷害及持續時間 +25%。" },
+  { id: "coolingChip", label: "致冷晶片", requires: "cooling", cost: 8, implemented: false, pending: PENDING_COMBAT, description: "鐵刺城牆耗電量 +100%，但攻擊傷害及持續時間 +25%。" },
   { id: "bruteForce", label: "物理暴力", requires: "missile", cost: 8, implemented: false, pending: PENDING_COMBAT, description: "導彈耗油量 +100%，但攻擊力 +75%。" },
   { id: "takeoffTest", label: "起飛測試", requires: "jet", cost: 6, implemented: false, pending: PENDING_COMBAT, description: "戰鬥機無需運輸機，但有 1% 機率損壞。" },
   { id: "criticalBullets", label: "臨界子彈", requires: "nuclear", cost: 10, implemented: false, pending: PENDING_COMBAT, description: "鈾彈消耗 2 倍鈾，但子彈輻射效果 +50%。" },
   { id: "nationalNet", label: "全國戰鬥網", requires: "missile", cost: 10, implemented: false, pending: "需要視野系統（M5）", description: "所有瞭望塔及帶有「區域戰鬥網」的單位共享所有資訊。" },
   { id: "empPod", label: "EMP 莢艙", requires: "jet", cost: 8, implemented: false, pending: PENDING_COMBAT, description: "所有戰鬥機在機場安裝鋼和電池以進行 EMP 攻擊。" },
   { id: "spacePhoto", label: "太空攝影", requires: "hiTech", cost: 20, implemented: false, pending: PENDING_COMBAT, description: "高科技戰機工廠不生產偵察機，改以 10 倍物資產出無法攔截的太空梭。" },
-  { id: "doping", label: "摻雜", requires: "oil", cost: 5, implemented: false, pending: PENDING_COMBAT, description: "火焰噴射器耗油量 -50%，改以木頭補足一部分。" },
-  { id: "liquidFuel", label: "液化燃料", requires: "oil", cost: 5, implemented: false, pending: PENDING_COMBAT, description: "火焰噴射器不再消耗木頭，但耗油量 +100%。" },
+  { id: "doping", label: "摻雜", requires: "oil", cost: 5, implemented: true, description: "火焰噴射器耗油量 -50%，改以木頭補足一部分。" },
+  { id: "liquidFuel", label: "液化燃料", requires: "oil", cost: 5, implemented: true, description: "火焰噴射器不再消耗木頭，但耗油量 +100%。" },
   { id: "reinforce", label: "加固", requires: "jet", cost: 6, implemented: false, pending: PENDING_COMBAT, description: "戰鬥機工廠耗鋼量 ×2，但掛彈量 ×1.2（四捨五入）。" },
   { id: "physicalGun", label: "物理機炮", requires: "jet", cost: 6, implemented: false, pending: PENDING_COMBAT, description: "戰鬥機不再填裝彈藥而改填石頭，但傷害減半。" }
 ];

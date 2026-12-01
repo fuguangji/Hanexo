@@ -1,3 +1,4 @@
+import { STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, WIRE, trainUnit, unitCount, weaponsFor } from "../simulation/combat.js";
 import {
   addProductionJob, removeProductionJob, adjustProductionAllocation, createTransferOrder, setBuildingOutput,
   getSelectedEntities, getRecipeDefinitions, getResourceDefinitions, getBuildingDefinitions
@@ -32,8 +33,8 @@ export function createInspector({ root, transferSection, transferForm, hint, get
 
   function refreshInspector(world, selected, force) {
     const signature = JSON.stringify(selected.units.length
-      ? selected.units.map(unit => [unit.id, unit.hp, unit.state])
-      : selected.building ? [selected.building.id, selected.building.inventory, selected.building.reservedIncoming, selected.building.blockedReason, selected.building.output, Math.round(selected.building.load * 100), world.power.satisfaction.toFixed(2),
+      ? selected.units.map(unit => [unit.id, unit.hp, unit.state, unit.stun > 0])
+      : selected.building ? [selected.building.id, selected.building.inventory, selected.building.reservedIncoming, selected.building.blockedReason, selected.building.output, selected.building.hp, selected.building.training && Math.floor(selected.building.training.progress), selected.building.cd > 0, Math.round(selected.building.load * 100), world.power.satisfaction.toFixed(2),
         selected.building.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)])] : null);
     if (!force && signature === inspectorSignature) return;
     inspectorSignature = signature;
@@ -51,6 +52,8 @@ export function createInspector({ root, transferSection, transferForm, hint, get
     const hp = units.reduce((sum, unit) => sum + unit.hp, 0);
     const maxHp = units.reduce((sum, unit) => sum + unit.maxHp, 0);
     root.append(el("p", "muted-copy", `總生命值 ${hp} / ${maxHp}`));
+    const first = units[0];
+    root.append(el("p", "muted-copy", `傷害 ${first.damage}　射程 ${first.range} 格　間隔 ${first.cooldown} 秒${units.some(unit => unit.stun > 0) ? "　（被癱瘓）" : ""}`));
     root.append(el("p", "muted-copy", units.some(unit => unit.state === "moving") ? "狀態：移動中" : "狀態：待命"));
   }
 
@@ -58,7 +61,7 @@ export function createInspector({ root, transferSection, transferForm, hint, get
     const resources = getResourceDefinitions();
     root.append(el("p", "inspector-title", building.label));
     const used = Math.floor(inventoryTotal(building.inventory) + building.reservedIncoming);
-    root.append(el("p", "muted-copy", `等級 ${building.level} · 品質 ${building.quality.toFixed(2)}`));
+    root.append(el("p", "muted-copy", `等級 ${building.level} · 品質 ${building.quality.toFixed(2)} · 耐久 ${Math.ceil(building.hp)} / ${building.maxHp}`));
     const meter = el("div", "capacity-meter");
     meter.setAttribute("role", "meter");
     meter.setAttribute("aria-valuemin", "0");
@@ -81,6 +84,7 @@ export function createInspector({ root, transferSection, transferForm, hint, get
     } else {
       root.append(el("p", "muted-copy", "目前沒有庫存。"));
     }
+    if (building.type === "hq") renderTraining(world, building);
     renderBuildingRole(world, building);
     if (building.recipes.length) renderFactory(building);
   }
@@ -121,11 +125,43 @@ export function createInspector({ root, transferSection, transferForm, hint, get
       const { ammo, range, optionalAmmo } = definition.station;
       root.append(el("p", "sub-label", "攻擊站"));
       root.append(el("p", "muted-copy", `射程 ${range} 格　${optionalAmmo ? "可選補給" : "彈藥"}：${ammo.map(r => resources[r].label).join("、")}`));
-      root.append(el("p", "muted-copy", "戰鬥系統（M5）完成後才會實際造成傷害。"));
+      renderWeapons(world, building);
     }
     if (definition.note && !definition.station) root.append(el("p", "muted-copy", definition.note));
     if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));
     else if (extractor || definition.generator || definition.station) root.append(el("p", "status-line", definition.station ? "就緒" : "正常運作中。"));
+  }
+
+  function renderWeapons(world, building) {
+    if (building.type === "razorWire") {
+      root.append(el("p", "muted-copy", `接觸傷害 ${WIRE.damage}／${WIRE.interval} 秒，並使敵人減速；補給冷凍劑可附加定身。`));
+    } else if (STATION_WEAPONS[building.type]) {
+      const weapons = weaponsFor(world, building);
+      root.append(el("p", "muted-copy", `彈藥優先序：${weapons.ammo.map(ammo => `${getResourceDefinitions()[ammo.resource].label}（傷害 ${ammo.damage}${ammo.pierce ? `，穿甲 ${ammo.pierce}` : ""}）`).join(" › ")}`));
+      root.append(el("p", "muted-copy", `射擊間隔 ${weapons.cooldown} 秒${weapons.splash ? `，範圍 ${weapons.splash} 格` : ""}${weapons.unitsOnly ? "，只影響單位（癱瘓）" : ""}。`));
+    } else {
+      root.append(el("p", "muted-copy", "對空與飛機尚未實作，目前只顯示彈藥就緒狀態。"));
+    }
+  }
+
+  function renderTraining(world, building) {
+    root.append(el("p", "sub-label", "訓練單位"));
+    const cost = Object.entries(TRAIN_COST).map(([resource, amount]) => `${getResourceDefinitions()[resource].label} ${amount}`).join("、");
+    const count = unitCount(world, "player");
+    if (building.training) {
+      root.append(el("p", "muted-copy", `訓練中… ${Math.floor(building.training.progress)} / ${TRAIN_SECONDS} 秒`));
+    } else {
+      const button = el("button", "small-button full-width", "訓練步兵小隊");
+      button.type = "button";
+      button.addEventListener("click", () => {
+        const result = trainUnit(getWorld(), "player");
+        if (!result.ok) notify(result.reason);
+        onWorldChange();
+        refresh(true);
+      });
+      root.append(button);
+    }
+    root.append(el("p", "muted-copy", `成本：${cost}（${TRAIN_SECONDS} 秒）　單位 ${count} / ${UNIT_CAP}`));
   }
 
   function renderFactory(building) {

@@ -178,7 +178,7 @@ export const BUILDING_DEFINITIONS = {
   // 攻擊站
   flamethrower: station("火焰噴射器", "焰", "#e07a3a", { wood: 40, stone: 20, iron: 10 }, ["wood", "oil"], { range: 3, look: "flame", note: "消耗木頭與石油。" }),
   batteryLauncher: station("電池發射器", "電", "#84c9d9", { stone: 20, iron: 30, copper: 20 }, ["battery"], { range: 6, look: "bolt", note: "消耗電池。" }),
-  razorWire: station("鐵絲網", "網", "#b0b8b0", { wood: 15, iron: 10 }, ["coolant"], { range: 1, optionalAmmo: true, look: "wire", capacity: 100, note: "冷凍劑非必需；補給後可附加冷凍效果。" }),
+  razorWire: station("鐵刺城牆", "網", "#b0b8b0", { wood: 15, iron: 10 }, ["coolant"], { range: 1, optionalAmmo: true, look: "wire", capacity: 100, note: "冷凍劑非必需；補給後可附加冷凍效果。" }),
   empGun: station("EMP機", "磁", "#c0a0e8", { copper: 30, steel: 20, battery: 10 }, ["copper", "battery"], { range: 7, look: "emp", note: "消耗銅與電池。" }),
   gunTurret: station("槍砲", "砲", "#a8a090", { stone: 20, iron: 30, steel: 15 }, ["bullet", "steelBullet"], { range: 6, look: "turret", note: "消耗各類子彈。" }),
   crossbow: station("弩", "弩", "#c8a870", { wood: 40, stone: 10, iron: 10 }, ["arrow", "armorPiercingArrow", "steelArrow"], { range: 5, look: "crossbow", note: "消耗各類箭。" }),

@@ -140,7 +140,7 @@ $("#tech-panel").addEventListener("toggle", () => techPanel.refresh(true));
 function startPersonalGame() {
   session += 1;
   const id = session;
-  world = createWorld();
+  world = createWorld({ enemyAI: true });
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
   paused = false; speed = 1; buildMode = null; moveMode = false; hover = null;
@@ -211,7 +211,7 @@ function frame(timestamp, id) {
 
   const frameBudget = quality.fpsCap ? 1000 / quality.fpsCap - 1 : 0;
   const due = timestamp - lastDraw >= frameBudget;
-  const animating = !paused && world.units.some(unit => unit.path.length);
+  const animating = !paused && (world.units.some(unit => unit.path.length) || world.effects.length > 0);
   const idleDue = timestamp - lastDraw >= IDLE_REDRAW_MS;
   if (due && (renderer.consumeDirty() || animating || idleDue)) {
     if (lastDraw && animating) governor.sample(timestamp - lastDraw, quality.fpsCap);
@@ -236,8 +236,8 @@ function frame(timestamp, id) {
   if (world.winner && !paused) {
     paused = true;
     updateControls();
-    say("任務完成：敵方總指揮部已被佔領。", true);
-    showNotice("任務完成！");
+    if (world.winner === "player") { say("任務完成：敵方總指揮部已被攻陷。", true); showNotice("任務完成！"); }
+    else { say("任務失敗：我方總部已被摧毀。"); showNotice("任務失敗"); }
   }
   requestAnimationFrame(next => frame(next, id));
 }
