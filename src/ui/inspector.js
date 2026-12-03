@@ -4,6 +4,8 @@ import {
   getSelectedEntities, getRecipeDefinitions, getResourceDefinitions, getBuildingDefinitions
 } from "../simulation/world.js";
 import { acceptsResource, generatorSpec, powerFactor } from "../simulation/tech.js";
+import { getExtractionInfo, getNodeInfo } from "../simulation/world.js";
+import { RESOURCE_NODE_DEFINITIONS } from "../data/map.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 
 
@@ -36,14 +38,17 @@ export function createInspector({ root, transferSection, transferForm, hint, get
       ? selected.units.map(unit => [unit.id, unit.hp, unit.state, unit.stun > 0])
       : selected.building ? [selected.building.id, selected.building.inventory, selected.building.reservedIncoming, selected.building.blockedReason, selected.building.output, selected.building.hp, selected.building.training && Math.floor(selected.building.training.progress), selected.building.cd > 0, Math.round(selected.building.load * 100), world.power.satisfaction.toFixed(2),
         selected.building.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)])] : null);
-    if (!force && signature === inspectorSignature) return;
-    inspectorSignature = signature;
+    const nodeSignature = selected.node && !selected.units.length && !selected.building ? JSON.stringify([selected.node.id, Math.floor(selected.node.amount)]) : "";
+    const full = signature + nodeSignature;
+    if (!force && full === inspectorSignature) return;
+    inspectorSignature = full;
     // 使用者正在操作下拉選單時不重建，避免選項被收起。
     if (!force && root.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
     root.replaceChildren();
 
     if (selected.units.length) return renderUnits(selected.units);
-    if (!selected.building) return root.append(el("p", "muted-copy", "選取單位或建築以查看資訊。"));
+    if (selected.node && !selected.building) return renderNode(world, selected.node);
+    if (!selected.building) return root.append(el("p", "muted-copy", "點擊單位、建築或礦點以查看資訊。"));
     renderBuilding(world, selected.building);
   }
 
@@ -55,6 +60,44 @@ export function createInspector({ root, transferSection, transferForm, hint, get
     const first = units[0];
     root.append(el("p", "muted-copy", `傷害 ${first.damage}　射程 ${first.range} 格　間隔 ${first.cooldown} 秒${units.some(unit => unit.stun > 0) ? "　（被癱瘓）" : ""}`));
     root.append(el("p", "muted-copy", units.some(unit => unit.state === "moving") ? "狀態：移動中" : "狀態：待命"));
+  }
+
+  function renderNode(world, node) {
+    const info = getNodeInfo(world, node);
+    const definition = RESOURCE_NODE_DEFINITIONS[node.type];
+    root.append(el("p", "inspector-title", definition.label));
+    root.append(el("p", "muted-copy", `剩餘 ${Math.floor(node.amount)} / ${node.maxAmount}　（${node.type === "commonMetal" ? "普通金屬礦井" : "煉礦場"}需在 3 格內）`));
+    const meter = el("div", "capacity-meter");
+    const fill = el("span", "capacity-fill");
+    fill.style.width = `${Math.max(0, info.ratio * 100)}%`;
+    meter.append(fill);
+    root.append(meter);
+    if (info.miners.length) {
+      root.append(el("p", "sub-label", "開採中"));
+      for (const miner of info.miners) {
+        const extraction = getExtractionInfo(world, miner);
+        const line = el("p", "inventory-line");
+        const resource = resourcesLabel(miner.output);
+        line.append(el("span", "", `${miner.label} (${miner.x}, ${miner.y})`), el("strong", "", `${resource} ${extraction ? extraction.perMinute.toFixed(1) : "0"}/分`));
+        root.append(line);
+      }
+    } else {
+      root.append(el("p", "muted-copy", "附近沒有我方採集建築。"));
+    }
+    root.append(el("p", "muted-copy", "可建造：" + info.buildable.map(type => getBuildingDefinitions()[type].label).join("、")));
+  }
+
+  function resourcesLabel(resource) { return getResourceDefinitions()[resource]?.label || resource; }
+
+  function renderExtraction(world, building) {
+    const info = getExtractionInfo(world, building);
+    if (!info) return;
+    const perMinute = info.perMinute;
+    root.append(el("p", "sub-label", "產能"));
+    root.append(el("p", "muted-copy", `目前 ${perMinute.toFixed(1)}/分　（滿速 ${info.nominalPerMinute.toFixed(1)}/分，電網 ${Math.round(info.satisfaction * 100)}%）`));
+    if (info.kind === "deposit") {
+      root.append(el("p", "muted-copy", info.node ? `鄰近礦點剩餘 ${Math.floor(info.node.amount)}` : "3 格內沒有可用礦點。"));
+    }
   }
 
   function renderBuilding(world, building) {
@@ -85,6 +128,7 @@ export function createInspector({ root, transferSection, transferForm, hint, get
       root.append(el("p", "muted-copy", "目前沒有庫存。"));
     }
     if (building.type === "hq") renderTraining(world, building);
+    renderExtraction(world, building);
     renderBuildingRole(world, building);
     if (building.recipes.length) renderFactory(building);
   }

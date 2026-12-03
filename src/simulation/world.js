@@ -1,4 +1,5 @@
 import { findPath } from "./pathfinding.js";
+import { MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MAP_HEIGHT as HEIGHT, MAP_WIDTH as WIDTH, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
 import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
@@ -11,8 +12,6 @@ import {
   generatorSpec, isBuildingUnlocked, powerFactor, productionProfile
 } from "./tech.js";
 
-const WIDTH = 48;
-const HEIGHT = 32;
 const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 
@@ -23,28 +22,15 @@ export function createWorld({ enemyAI = false } = {}) {
     elapsedSeconds: 0,
     selectedUnitIds: [],
     selectedBuildingId: null,
+    selectedNodeId: null,
     winner: null,
     nextEntityId: 1,
     cells: Array.from({ length: HEIGHT }, (_, y) =>
       Array.from({ length: WIDTH }, (_, x) => ({ terrain: terrainAt(x, y), blocked: false, owner: null }))
     ),
-    units: [
-      createUnit("u-1", "偵察小隊", 6, 15),
-      createUnit("u-2", "防衛小隊", 6, 17),
-      createUnit("u-3", "機動小隊", 8, 16)
-    ],
-    structures: [
-      makeBuilding("hq-player", "hq", "player", 4, 16, { wood: 300, stone: 250, iron: 70, copper: 20, oil: 20 }),
-      makeBuilding("hq-enemy", "hq", "enemy", 43, 16, { wood: 300, stone: 250, iron: 70, copper: 20, oil: 20 }, "敵方總指揮部"),
-      makeBuilding("outpost-1", "outpost", "neutral", 24, 7, {}, "北部據點"),
-      makeBuilding("outpost-2", "outpost", "neutral", 24, 25, {}, "南部據點")
-    ],
-    resourceNodes: [
-      makeResourceNode("node-common-1", "commonMetal", 21, 5),
-      makeResourceNode("node-common-2", "commonMetal", 34, 13),
-      makeResourceNode("node-rare-1", "rareMetal", 34, 6),
-      makeResourceNode("node-rare-2", "rareMetal", 16, 26)
-    ],
+    units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y)),
+    structures: MAP_STRUCTURES.map(item => makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null)),
+    resourceNodes: MAP_NODES.map(node => makeResourceNode(node.id, node.type, node.x, node.y)),
     transferOrders: [],
     power: { capacity: 0, demand: 0, satisfaction: 1 },
     powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
@@ -79,17 +65,11 @@ function makeResourceNode(id, type, x, y) {
   return { id, type, label: definition.label, x, y, amount: definition.amount, maxAmount: definition.amount };
 }
 
-function terrainAt(x, y) {
-  const value = (x * 17 + y * 31 + x * y * 7) % 23;
-  if (value === 0 || value === 1 || value === 2) return "rough";
-  if (value === 9) return "water";
-  return "plain";
-}
-
 export function selectAt(world, x, y, additive = false) {
   const unit = world.units.find(item => item.owner === "player" && item.x === x && item.y === y);
   if (unit) {
     world.selectedBuildingId = null;
+    world.selectedNodeId = null;
     if (additive) {
       world.selectedUnitIds = world.selectedUnitIds.includes(unit.id)
         ? world.selectedUnitIds.filter(id => id !== unit.id)
@@ -102,12 +82,21 @@ export function selectAt(world, x, y, additive = false) {
   const building = world.structures.find(item => item.owner === "player" && item.x === x && item.y === y);
   if (building) {
     world.selectedUnitIds = [];
+    world.selectedNodeId = null;
     world.selectedBuildingId = building.id;
     return { type: "building", entity: building };
+  }
+  const node = world.resourceNodes.find(item => item.x === x && item.y === y);
+  if (node) {
+    world.selectedUnitIds = [];
+    world.selectedBuildingId = null;
+    world.selectedNodeId = node.id;
+    return { type: "node", entity: node };
   }
   if (!additive) {
     world.selectedUnitIds = [];
     world.selectedBuildingId = null;
+    world.selectedNodeId = null;
   }
   return null;
 }
@@ -117,6 +106,7 @@ export function selectUnitsInRect(world, bounds, additive = false) {
     unit.x >= bounds.minX && unit.x <= bounds.maxX && unit.y >= bounds.minY && unit.y <= bounds.maxY
   ).map(unit => unit.id);
   world.selectedBuildingId = null;
+  world.selectedNodeId = null;
   world.selectedUnitIds = additive
     ? [...new Set([...world.selectedUnitIds, ...selected])]
     : selected;
@@ -199,6 +189,7 @@ export function buildAt(world, type, x, y, owner = "player") {
   setCellOwner(world, x, y, owner);
   if (owner === "player") {
     world.selectedBuildingId = id;
+    world.selectedNodeId = null;
     world.selectedUnitIds = [];
   }
   return { ok: true, building };
@@ -532,7 +523,8 @@ export function getWorldStats(world) {
 export function getSelectedEntities(world) {
   return {
     units: world.units.filter(unit => world.selectedUnitIds.includes(unit.id)),
-    building: world.structures.find(item => item.id === world.selectedBuildingId) || null
+    building: world.structures.find(item => item.id === world.selectedBuildingId) || null,
+    node: world.resourceNodes.find(item => item.id === world.selectedNodeId) || null
   };
 }
 
@@ -541,3 +533,32 @@ export function getBuildingDefinitions() { return BUILDING_DEFINITIONS; }
 export function getRecipeDefinitions() { return RECIPES; }
 export function getResourceDefinitions() { return RESOURCE_DEFINITIONS; }
 export function getResourceNodeDefinitions() { return RESOURCE_NODE_DEFINITIONS; }
+
+/** 採集建築的即時狀態：產出、速率、對應礦點與阻塞原因（檢視器使用）。 */
+export function getExtractionInfo(world, building) {
+  const definition = BUILDING_DEFINITIONS[building.type];
+  const extractor = definition?.extractor;
+  if (!extractor) return null;
+  const satisfaction = definition.power ? world.powers[building.owner].satisfaction : 1;
+  const multiplier = extractor.outputs[building.output] ?? 1;
+  const perSecond = building.blockedReason ? 0 : EXTRACT_RATE * multiplier * satisfaction;
+  return {
+    kind: extractor.kind,
+    resource: building.output,
+    multiplier,
+    perMinute: perSecond * 60,
+    nominalPerMinute: EXTRACT_RATE * multiplier * 60,
+    satisfaction,
+    node: extractor.kind === "deposit" ? (building.node && building.node.amount > 0 ? building.node : findNearbyDeposit(world, extractor.deposit, building.x, building.y)) : null,
+    deposit: extractor.deposit || null,
+    blockedReason: building.blockedReason
+  };
+}
+
+/** 礦點資訊：剩餘量，以及附近正在開採它的礦井與可蓋的礦井種類。 */
+export function getNodeInfo(world, node) {
+  const miners = world.structures.filter(item => item.owner === "player" && BUILDING_DEFINITIONS[item.type]?.extractor?.deposit === node.type
+    && Math.abs(item.x - node.x) + Math.abs(item.y - node.y) <= 3);
+  const buildable = Object.entries(BUILDING_DEFINITIONS).filter(([, definition]) => definition.extractor?.deposit === node.type).map(([type]) => type);
+  return { miners, buildable, ratio: node.amount / node.maxAmount };
+}

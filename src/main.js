@@ -9,8 +9,12 @@ import { createTechPanel } from "./ui/tech-panel.js";
 import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
 import { BUILDING_ORDER } from "./simulation/economy.js";
+import { getNodeInfo } from "./simulation/world.js";
+import { trainUnit } from "./simulation/combat.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
 import { el, formatAmount, formatTime } from "./ui/dom.js";
+import { icon } from "./ui/icons.js";
+import { HOTKEYS, PAN_KEYS, hotkeyTitle, matchHotkey, slotFromEvent } from "./ui/hotkeys.js";
 import { buildAccountUrl, connectAccount, describeAccount } from "./account/account.js";
 import {
   LEVELS, PRESETS, loadSettings, saveSettings, detectLevel, effectiveQuality, pixelRatioFor, createQualityGovernor
@@ -26,10 +30,14 @@ const homeScreen = $("#home-screen");
 const gameScreen = $("#game-screen");
 const message = $("#game-message");
 const notice = $("#notice");
+// 把標記為 data-icon 的占位元素換成 SVG 圖示。
+document.querySelectorAll("[data-icon]").forEach(holder => holder.replaceWith(icon(holder.dataset.icon, 20)));
 const pauseButton = $("#pause-button");
 const clockState = $("#clock-state");
 const moveModeButton = $("#move-mode");
 const sidePanel = $("#side-panel");
+const techDialog = $("#tech-dialog");
+const helpDialog = $("#help-dialog");
 const panelToggle = $("#panel-toggle");
 
 // ---------- 狀態 ----------
@@ -112,7 +120,7 @@ function say(text, success = false) {
 
 // ---------- 建造選單 ----------
 const buildMenu = createBuildMenu({ root: $("#build-menu"), onSelect: type => setBuildMode(type) });
-$("#build-panel > summary small").textContent = `${BUILDING_ORDER.length} 種建築`;
+$("#build-count").textContent = `${BUILDING_ORDER.length} 種`;
 
 // ---------- 檢視器 ----------
 const inspector = createInspector({
@@ -123,8 +131,8 @@ const inspector = createInspector({
   getWorld: () => world,
   notify: showNotice,
   onWorldChange: () => updateHud(true),
-  isInspectorOpen: () => $("#inspector-panel").open,
-  isLogisticsOpen: () => $("#logistics-panel").open
+  isInspectorOpen: () => true,
+  isLogisticsOpen: () => true
 });
 
 const techPanel = createTechPanel({
@@ -132,9 +140,29 @@ const techPanel = createTechPanel({
   getWorld: () => world,
   notify: showNotice,
   onWorldChange: () => updateHud(true),
-  isOpen: () => $("#tech-panel").open
+  isOpen: () => techDialog.open
 });
-$("#tech-panel").addEventListener("toggle", () => techPanel.refresh(true));
+// 科技樹與快捷鍵說明以對話框呈現，不佔用側欄。
+function openDialog(dialog) {
+  if (!dialog.open) dialog.showModal();
+  if (dialog === techDialog) techPanel.refresh(true);
+}
+$("#tech-open").addEventListener("click", () => openDialog(techDialog));
+$("#help-open").addEventListener("click", () => openDialog(helpDialog));
+document.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", () => button.closest("dialog").close()));
+[techDialog, helpDialog].forEach(dialog => dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); }));
+$("#help-body").append(...helpContent());
+function helpContent() {
+  const groups = [...new Set(HOTKEYS.map(item => item.group))];
+  return groups.flatMap(group => [
+    el("p", "sub-label", group),
+    ...HOTKEYS.filter(item => item.group === group).map(item => {
+      const row = el("p", "help-row");
+      row.append(el("kbd", "key-cap", item.show), el("span", "", item.label));
+      return row;
+    })
+  ]);
+}
 
 // ---------- 遊戲流程 ----------
 function startPersonalGame() {
@@ -167,7 +195,7 @@ function startPersonalGame() {
   updateControls();
   updateHud(true);
   inspector.refresh(true);
-  say("選取單位，再以右鍵（觸控：長按）指定目的地。金屬礦點：M 普通金屬／R 稀有金屬。");
+  say("點擊單位或建築查看資訊；右鍵（觸控：長按）對已選單位下移動命令。按 ? 查看快捷鍵。");
   requestAnimationFrame(timestamp => frame(timestamp, session));
 }
 
@@ -248,9 +276,14 @@ function handleTap(clientX, clientY, additive) {
   const cell = renderer.screenToCell(clientX, clientY);
   const selected = selectAt(world, cell.x, cell.y, additive);
   say(selected?.type === "unit" ? `已選取 ${selected.entity.name}。`
-    : selected?.type === "building" ? `已選取 ${selected.entity.label}。` : "已取消選取。");
+    : selected?.type === "building" ? `已選取 ${selected.entity.label}。`
+    : selected?.type === "node" ? `已選取${getResourceNodeLabel(selected.entity)}。` : "已取消選取。");
   renderer.invalidate();
   inspector.refresh(true);
+}
+
+function getResourceNodeLabel(node) {
+  return node.type === "commonMetal" ? "普通金屬礦" : "稀有金屬礦";
 }
 
 function handleBoxSelect(rect, additive) {
@@ -308,8 +341,10 @@ function setBuildMode(type) {
 
 // ---------- 介面更新 ----------
 function updateControls() {
-  pauseButton.textContent = paused ? "繼續" : "暫停";
+  pauseButton.replaceChildren(icon(paused ? "play" : "pause", 20));
   pauseButton.setAttribute("aria-pressed", String(paused));
+  pauseButton.setAttribute("aria-label", paused ? "繼續" : "暫停");
+  pauseButton.title = paused ? "繼續（空白）" : "暫停（空白）";
   clockState.textContent = paused ? "已暫停" : "運行中";
   clockState.dataset.state = paused ? "paused" : "running";
   document.querySelectorAll("[data-speed]").forEach(button => {
@@ -319,9 +354,6 @@ function updateControls() {
   });
   buildMenu.refresh(world ? (getHQ(world)?.inventory || {}) : {}, buildMode, world);
   $("#cancel-build").hidden = !buildMode;
-  $("#build-hint").textContent = buildMode
-    ? `建造模式：${getBuildingDefinitions()[buildMode].label}。點擊地圖空地放置，按 Esc 取消。`
-    : "採集建築可直接建在空白地塊；金屬礦場須靠近金屬礦點。";
   moveModeButton.classList.toggle("active", moveMode);
   moveModeButton.setAttribute("aria-pressed", String(moveMode));
   canvas.classList.toggle("building-cursor", Boolean(buildMode));
@@ -385,9 +417,10 @@ document.querySelectorAll("[data-mode]").forEach(button => button.addEventListen
 }));
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
 $("#back-home").addEventListener("click", returnHome);
-pauseButton.addEventListener("click", () => { paused = !paused; updateControls(); });
-document.querySelectorAll("[data-speed]").forEach(button => button.addEventListener("click", () => { speed = Number(button.dataset.speed); updateControls(); }));
+pauseButton.addEventListener("click", togglePause);
+document.querySelectorAll("[data-speed]").forEach(button => button.addEventListener("click", () => setSpeed(Number(button.dataset.speed))));
 $("#cancel-build").addEventListener("click", () => setBuildMode(null));
+// 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;
   if (moveMode) buildMode = null;
@@ -398,29 +431,57 @@ $("#zoom-in").addEventListener("click", () => { renderer?.zoomCenter(1.25); upda
 $("#zoom-out").addEventListener("click", () => { renderer?.zoomCenter(0.8); updateZoomReadout(); });
 $("#view-fit").addEventListener("click", () => { if (renderer) { renderer.fitToView(world); updateZoomReadout(); } });
 $("#view-hq").addEventListener("click", () => { const hq = getHQ(world); if (hq) renderer.centerOn(hq.x + 0.5, hq.y + 0.5); });
-document.querySelectorAll(".panel-group").forEach(panel => panel.addEventListener("toggle", () => {
-  if (panel.open && (panel.id === "inspector-panel" || panel.id === "logistics-panel")) inspector.refresh(true);
-}));
 
-const PAN_KEYS = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1], KeyA: [1, 0], KeyD: [-1, 0], KeyW: [0, 1], KeyS: [0, -1] };
-window.addEventListener("keydown", event => {
-  if (!world || document.querySelector("dialog[open]")) return;
-  if (event.target.matches?.("input, select, textarea")) return;
-  const ctrl = event.ctrlKey || event.metaKey;
-  if (event.code === "Space") { event.preventDefault(); paused = !paused; updateControls(); }
-  else if (event.code === "Escape") { if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); }
-  else if (event.code === "KeyA" && ctrl) {
-    event.preventDefault();
+function anyDialogOpen() { return Boolean(document.querySelector("dialog[open]")); }
+
+function togglePause() { paused = !paused; updateControls(); }
+function setSpeed(value) { speed = value; updateControls(); }
+function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; renderer.invalidate(); inspector.refresh(true); }
+
+const ACTIONS = {
+  pause: togglePause,
+  speed1: () => setSpeed(1),
+  speed2: () => setSpeed(2),
+  speed4: () => setSpeed(4),
+  move: () => moveModeButton.click(),
+  fit: () => $("#view-fit").click(),
+  home: () => $("#view-hq").click(),
+  zoomIn: () => { renderer.zoomCenter(1.15); updateZoomReadout(); },
+  zoomOut: () => { renderer.zoomCenter(0.87); updateZoomReadout(); },
+  selectAll: () => {
     world.selectedUnitIds = world.units.filter(unit => unit.owner === "player").map(unit => unit.id);
-    world.selectedBuildingId = null;
+    world.selectedBuildingId = null; world.selectedNodeId = null;
     renderer.invalidate(); inspector.refresh(true);
-  } else if (PAN_KEYS[event.code] && !ctrl) {
+  },
+  cancel: () => { if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
+  categoryPrev: () => buildMenu.cycleCategory(-1),
+  categoryNext: () => buildMenu.cycleCategory(1),
+  train: () => { const result = trainUnit(world, "player"); if (!result.ok) showNotice(result.reason); else say("已開始訓練步兵小隊。"); updateHud(true); inspector.refresh(true); },
+  tech: () => openDialog(techDialog),
+  settings: () => settingsDialog.open(),
+  help: () => openDialog(helpDialog)
+};
+
+window.addEventListener("keydown", event => {
+  if (!world || anyDialogOpen()) return;
+  if (event.target.matches?.("input, select, textarea")) return;
+  const slot = slotFromEvent(event);
+  if (slot && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    const type = buildMenu.selectSlot(slot);
+    if (type) say(`建造模式：${getBuildingDefinitions()[type]?.label ?? type}（點擊地圖放置）。`);
+    return;
+  }
+  if (PAN_KEYS[event.code] && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     const [dx, dy] = PAN_KEYS[event.code];
     renderer.panBy(dx * 56, dy * 56);
-  } else if (event.key === "+" || event.key === "=") { renderer.zoomCenter(1.15); updateZoomReadout(); }
-  else if (event.key === "-" || event.key === "_") { renderer.zoomCenter(0.87); updateZoomReadout(); }
-  else if (event.code === "KeyH") $("#view-hq").click();
+    return;
+  }
+  const hotkey = matchHotkey(event);
+  if (!hotkey) return;
+  event.preventDefault();
+  ACTIONS[hotkey.id]?.();
 });
 
 new ResizeObserver(() => resizeCanvas()).observe(canvas);

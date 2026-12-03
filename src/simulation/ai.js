@@ -1,6 +1,7 @@
 import { BUILDING_DEFINITIONS, RECIPES } from "./economy.js";
 import { UNIT_CAP, trainUnit, unitCount } from "./combat.js";
 import { isWalkable } from "./grid.js";
+import { EXTRA, EXTRA_INTERVAL, PLAN } from "../data/ai-plan.js";
 import { acceptsResource } from "./tech.js";
 import {
   addProductionJob, buildAt, checkBuild, createTransferOrder, issueMove, setBuildingOutput
@@ -13,32 +14,6 @@ import {
 const TICK = 2;
 const FIRST_WAVE = 240;
 const MIN_WAVE_GAP = 50;
-
-// 建造順序：依序、前一項買得起才建下一項。
-const PLAN = [
-  { type: "commonMine", output: "wood", at: [41, 13] },
-  { type: "commonMine", output: "oil", at: [41, 19] },
-  { type: "thermalPlant", at: [45, 13] },
-  { type: "metalMine", output: "iron", at: [34, 13] },
-  { type: "commonMine", output: "stone", at: [45, 19] },
-  { type: "arrowFactory", at: [45, 16] },
-  { type: "metalMine", output: "copper", at: [34, 13] },
-  { type: "crossbow", at: [38, 14] },
-  { type: "steelworks", at: [46, 10] },
-  { type: "commonMine", output: "wood", at: [43, 11] },
-  { type: "ammoFactory", at: [46, 22] },
-  { type: "gunTurret", at: [38, 18] },
-  { type: "razorWire", at: [36, 16] },
-  { type: "flamethrower", at: [37, 16] },
-  { type: "gunTurret", at: [38, 11] },
-  { type: "crossbow", at: [38, 21] }
-];
-// 計畫完成後，每隔一段時間補強的防禦建築。
-const EXTRA = [
-  { type: "gunTurret", at: [38, 16] }, { type: "crossbow", at: [37, 13] }, { type: "flamethrower", at: [37, 19] },
-  { type: "razorWire", at: [35, 14] }, { type: "razorWire", at: [35, 18] }
-];
-const EXTRA_INTERVAL = 70;
 
 const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"]

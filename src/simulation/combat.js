@@ -13,36 +13,15 @@ export const TRAIN_COST = { wood: 30, iron: 20 };
 export const TRAIN_SECONDS = 12;
 export const UNIT_CAP = 14;
 
-const BUILDING_HP = { hq: 600, warehouse: 240, razorWire: 90 };
-const DEFAULT_BUILDING_HP = 160;
-const BUILDING_ARMOR = { hq: 3 };
+export const buildingMaxHp = type => BUILDING_DEFINITIONS[type]?.hp ?? 160;
+export const buildingArmor = type => BUILDING_DEFINITIONS[type]?.armor ?? 1;
 
-export const buildingMaxHp = type => BUILDING_HP[type] ?? DEFAULT_BUILDING_HP;
-export const buildingArmor = type => BUILDING_ARMOR[type] ?? 1;
-
-/** 各攻擊站的武器；彈藥依序嘗試，有庫存的第一個優先。 */
-export const STATION_WEAPONS = {
-  flamethrower: { cooldown: 0.5, splash: 1, ammo: [
-    { resource: "oil", damage: 9, cost: 0.25 },
-    { resource: "wood", damage: 5, cost: 0.25 }
-  ] },
-  batteryLauncher: { cooldown: 1.5, ammo: [{ resource: "battery", damage: 16, cost: 1 }] },
-  empGun: { cooldown: 2, unitsOnly: true, ammo: [
-    { resource: "battery", damage: 6, cost: 1, stun: 3 },
-    { resource: "copper", damage: 3, cost: 1, stun: 1.5 }
-  ] },
-  gunTurret: { cooldown: 0.35, ammo: [
-    { resource: "steelBullet", damage: 12, cost: 1, pierce: 2 },
-    { resource: "bullet", damage: 7, cost: 1 }
-  ] },
-  crossbow: { cooldown: 1.2, ammo: [
-    { resource: "steelArrow", damage: 16, cost: 1, pierce: 1 },
-    { resource: "armorPiercingArrow", damage: 14, cost: 1, pierce: 3 },
-    { resource: "arrow", damage: 9, cost: 1 }
-  ] }
-};
-/** 鐵刺城牆：接觸傷害與減速；冷凍劑為選配，補給後附加冷凍（定身）。 */
-export const WIRE = { damage: 3, interval: 0.5, slow: 1.5, freeze: 1, coolantCost: 0.05 };
+/** 各攻擊站的武器（資料在 data/buildings.js 的 weapons 欄位）。 */
+export const STATION_WEAPONS = Object.fromEntries(
+  Object.entries(BUILDING_DEFINITIONS).filter(([, definition]) => definition.weapons).map(([type, definition]) => [type, definition.weapons])
+);
+/** 鐵刺城牆：接觸傷害與減速（資料在 contact 欄位）。 */
+export const WIRE = BUILDING_DEFINITIONS.razorWire.contact;
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const opponent = owner => (owner === "player" ? "enemy" : "player");
