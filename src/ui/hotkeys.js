@@ -5,6 +5,7 @@
  */
 export const HOTKEYS = [
   { id: "pause", group: "時間", label: "暫停／繼續", codes: ["Space"], show: "空白" },
+  { id: "speedHalf", group: "時間", label: "0.5× 減速", codes: ["KeyV"], show: "V" },
   { id: "speed1", group: "時間", label: "1× 速度", codes: ["KeyZ"], show: "Z" },
   { id: "speed2", group: "時間", label: "2× 速度", codes: ["KeyX"], show: "X" },
   { id: "speed4", group: "時間", label: "4× 速度", codes: ["KeyC"], show: "C" },
@@ -15,6 +16,9 @@ export const HOTKEYS = [
   { id: "zoomIn", group: "地圖", label: "放大", keys: ["+", "="], show: "+" },
   { id: "zoomOut", group: "地圖", label: "縮小", keys: ["-", "_"], show: "−" },
   { id: "pan", group: "地圖", label: "移動鏡頭", show: "WASD／方向鍵", display: true },
+  { id: "dragPan", group: "地圖", label: "滑鼠中鍵或右鍵拖曳平移（筆電可用觸控板右鍵拖曳）", show: "拖曳", display: true },
+  { id: "touchPan", group: "地圖", label: "觸控：單指拖曳平移、雙指捏合縮放", show: "觸控", display: true },
+  { id: "touchSelect", group: "選取", label: "觸控：點擊選取，長按對已選單位下令（取代右鍵）", show: "長按", display: true },
   { id: "selectAll", group: "選取", label: "全選單位", codes: ["KeyA"], ctrl: true, show: "Ctrl+A" },
   { id: "cancel", group: "選取", label: "取消（建造／移動模式）", codes: ["Escape"], show: "Esc" },
 

@@ -113,3 +113,15 @@ node --test
 - `tests/tech.test.js`：科技與政策
 - `tests/combat.test.js`：戰鬥與敵方 AI
 - `tests/simulation.test.js`、`tests/graphics.test.js`、`tests/account.test.js`
+
+## 教學模式
+
+教學步驟定義在 `src/simulation/tutorial.js` 的 `TUTORIAL_STEPS`：每一步有 `title`、`text` 與 `done(world, progress)`。
+
+- `done` 只讀取遊戲狀態；需要記錄玩家操作（例如暫停、變速）時，在 `main.js` 呼叫 `markTutorial(progress, key)`，再於 `done` 讀取 `progress.seen`。
+- 步驟會依序自動前進，玩家也可按「下一步」略過。顯示與按鈕在 `index.html` 的 `#tutorial` 與 `main.js` 的 `updateTutorial`。
+- 新增步驟後，請在 `tests/tutorial.test.js` 補上完成條件測試。
+
+## 時間與速度
+
+速度由 `main.js` 的 `setSpeed` 控制，目前可選 0.5×（V）、1×（Z）、2×（X）、4×（C）。暫停為空白鍵。

@@ -10,6 +10,7 @@ import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
 import { getNodeInfo } from "./simulation/world.js";
 import { trainUnit } from "./simulation/combat.js";
+import { advanceTutorial, createTutorialProgress, markTutorial, skipTutorialStep, TUTORIAL_STEPS } from "./simulation/tutorial.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
 import { el, formatAmount, formatTime } from "./ui/dom.js";
 import { icon } from "./ui/icons.js";
@@ -49,6 +50,9 @@ let buildMode = null;
 let moveMode = false;
 let hover = null;
 let session = 0;
+let currentMode = "personal";
+let tutorial = null;
+const tutorialCard = $("#tutorial");
 let lastFrame = 0;
 let lastDraw = 0;
 let accumulator = 0;
@@ -162,10 +166,13 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startPersonalGame() {
+function startGame(mode = "personal") {
   session += 1;
   const id = session;
+  currentMode = mode;
   world = createWorld({ enemyAI: true });
+  tutorial = mode === "tutorial" ? createTutorialProgress(world) : null;
+  updateTutorial(true);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
   paused = false; speed = 1; buildMode = null; moveMode = false; hover = null;
@@ -210,6 +217,7 @@ function returnHome() {
   input?.dispose();
   input = null;
   world = null; renderer = null; buildMode = null; moveMode = false;
+  closeTutorial();
   gameScreen.hidden = true;
   homeScreen.hidden = false;
   document.body.classList.remove("in-game");
@@ -256,6 +264,7 @@ function frame(timestamp, id) {
   if (hudAccumulator >= HUD_INTERVAL_MS) {
     hudAccumulator = 0;
     updateHud();
+    updateTutorial();
     inspector.refresh();
   }
   if (world.winner && !paused) {
@@ -410,10 +419,15 @@ function closeDrawerOnMobile() { if (isMobileLayout()) closeDrawer(); }
 panelToggle.addEventListener("click", () => setDrawer(sidePanel.dataset.open !== "true"));
 
 // ---------- 事件綁定 ----------
-document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.mode === "personal") startPersonalGame();
-  else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
-}));
+document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => startGame(button.dataset.mode)));
+$("#restart-game").addEventListener("click", () => startGame(currentMode));
+$("#tutorial-next").addEventListener("click", () => {
+  if (!tutorial) return;
+  if (tutorial.step === TUTORIAL_STEPS.length - 1) closeTutorial();
+  else skipTutorialStep(tutorial);
+  updateTutorial(true);
+});
+$("#tutorial-close").addEventListener("click", closeTutorial);
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
 $("#back-home").addEventListener("click", returnHome);
 
@@ -434,12 +448,41 @@ $("#view-hq").addEventListener("click", () => { const hq = getHQ(world); if (hq)
 
 function anyDialogOpen() { return Boolean(document.querySelector("dialog[open]")); }
 
-function togglePause() { paused = !paused; updateControls(); }
-function setSpeed(value) { speed = value; updateControls(); }
+function togglePause() {
+  paused = !paused;
+  if (tutorial && paused) markTutorial(tutorial, "pause");
+  updateControls(); updateTutorial();
+}
+function setSpeed(value) {
+  speed = value;
+  if (tutorial && value !== 1) markTutorial(tutorial, "speed");
+  updateControls(); updateTutorial();
+}
+
+// 教學模式：依遊戲狀態自動推進步驟；玩家可隨時按「下一步」略過。
+let renderedTutorialStep = -1;
+function updateTutorial(force = false) {
+  if (!tutorial || !world) { tutorialCard.hidden = true; renderedTutorialStep = -1; return; }
+  const step = advanceTutorial(tutorial, world);
+  if (!force && tutorial.step === renderedTutorialStep) return;
+  renderedTutorialStep = tutorial.step;
+  tutorialCard.hidden = false;
+  $("#tutorial-progress").textContent = `教學 ${tutorial.step + 1} / ${TUTORIAL_STEPS.length}`;
+  $("#tutorial-title").textContent = step.title;
+  $("#tutorial-text").textContent = step.text;
+  $("#tutorial-next").textContent = tutorial.step === TUTORIAL_STEPS.length - 1 ? "完成" : "下一步";
+}
+
+function closeTutorial() {
+  tutorial = null;
+  tutorialCard.hidden = true;
+  renderedTutorialStep = -1;
+}
 function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null; renderer.invalidate(); inspector.refresh(true); }
 
 const ACTIONS = {
   pause: togglePause,
+  speedHalf: () => setSpeed(0.5),
   speed1: () => setSpeed(1),
   speed2: () => setSpeed(2),
   speed4: () => setSpeed(4),

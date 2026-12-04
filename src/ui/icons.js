@@ -7,6 +7,7 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const ICONS = {
   play: "M7 5l12 7-12 7z",
   pause: "M8 5v14M16 5v14",
+  speedHalf: "M15 6l-6 6 6 6M21 6v12",
   speed1: "M9 6l6 6-6 6",
   speed2: "M5 6l6 6-6 6M12 6l6 6-6 6",
   speed4: "M3 6l5 6-5 6M10 6l5 6-5 6M17 6l5 6-5 6",
@@ -19,6 +20,7 @@ const ICONS = {
   tech: "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8",
   help: "M9.5 9a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17v.5M12 3a9 9 0 100 18 9 9 0 000-18z",
   back: "M15 5l-7 7 7 7",
+  reset: "M4 12a8 8 0 1 0 2.3-5.6M4 4v4h4",
   close: "M6 6l12 12M18 6L6 18",
   train: "M9 8a3 3 0 106 0 3 3 0 00-6 0zM5 20a7 7 0 0114 0M19 4v6M16 7h6",
   unit: "M12 5a3 3 0 100 6 3 3 0 000-6zM6 20a6 6 0 0112 0",

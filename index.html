@@ -29,22 +29,23 @@
         <h1>HANEXO</h1>
         <p class="hero-copy">鋼鐵、燃料、產線與補給。從一座前進基地，建立完整的工業戰區。</p>
         <div class="mode-grid">
-          <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
-          <button type="button" class="mode-card is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
-          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・可立即開始</small></button>
+          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・完整戰局</small></button>
+          <button type="button" class="mode-card is-on" data-mode="tutorial"><span class="led on" aria-hidden="true"></span><strong>教學模式</strong><small>逐步學習操作與戰鬥</small></button>
         </div>
-        <p class="home-footnote">訪客可直接遊玩；登入共用帳號後會連結身分。畫質可在右上角「畫質設定」調整。</p>
+        <p class="home-footnote">首次遊玩建議先選教學模式。畫質與快捷鍵可在右上角設定。</p>
       </div>
     </section>
 
     <section id="game-screen" class="screen game-screen" hidden>
       <div class="game-toolbar plate">
         <button id="back-home" type="button" class="icon-button" aria-label="回主選單" title="回主選單"><span data-icon="back"></span></button>
+        <button id="restart-game" type="button" class="icon-button" aria-label="重新開始本局" title="重新開始本局"><span data-icon="reset"></span></button>
         <div class="time-controls">
           <span class="lcd" id="strip-time" aria-label="模擬時間">00:00</span>
           <span id="clock-state" class="clock-state sr-only" data-state="running" role="status">運行中</span><span class="clock-dot" aria-hidden="true"></span>
           <button id="pause-button" type="button" class="icon-button" aria-pressed="false" aria-label="暫停" title="暫停（空白）"><span data-icon="pause"></span></button>
           <div class="speed-group" role="group" aria-label="模擬速度">
+            <button type="button" class="icon-button speed-button" data-speed="0.5" aria-pressed="false" aria-label="0.5 倍速" title="0.5 倍速（V）"><span data-icon="speedHalf"></span></button>
             <button type="button" class="icon-button speed-button active" data-speed="1" aria-pressed="true" aria-label="1 倍速" title="1 倍速（Z）"><span data-icon="speed1"></span></button>
             <button type="button" class="icon-button speed-button" data-speed="2" aria-pressed="false" aria-label="2 倍速" title="2 倍速（X）"><span data-icon="speed2"></span></button>
             <button type="button" class="icon-button speed-button" data-speed="4" aria-pressed="false" aria-label="4 倍速" title="4 倍速（C）"><span data-icon="speed4"></span></button>
@@ -88,6 +89,12 @@
               <div id="transfer-section" class="transfer-row" hidden><div id="transfer-form" class="transfer-form"></div></div>
             </section>
           </div>
+          <section id="tutorial" class="tutorial plate" hidden aria-live="polite" aria-label="教學">
+            <header class="info-head"><span class="sub-label" id="tutorial-progress"></span><button type="button" class="icon-button small" id="tutorial-close" aria-label="結束教學" title="結束教學"><span data-icon="close"></span></button></header>
+            <h2 class="tutorial-title" id="tutorial-title"></h2>
+            <p class="tutorial-text" id="tutorial-text"></p>
+            <div class="tutorial-actions"><button type="button" class="small-button primary" id="tutorial-next">下一步</button></div>
+          </section>
           <div id="game-message" class="game-message" aria-live="polite"></div>
         </div>
       </div>

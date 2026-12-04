@@ -22,8 +22,9 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
     canvas.setPointerCapture?.(event.pointerId);
 
     if (event.pointerType === "mouse") {
-      if (event.button === 1) {
-        gesture = { type: "pan", lastX: event.clientX, lastY: event.clientY };
+      if (event.button === 1 || event.button === 2) {
+        // 中鍵或右鍵拖曳平移；右鍵若拖曳過，放開時不再觸發下令。
+        gesture = { type: "pan", lastX: event.clientX, lastY: event.clientY, startX: event.clientX, startY: event.clientY, button: event.button };
         event.preventDefault();
       } else if (event.button === 0) {
         gesture = { type: "select", startX: event.clientX, startY: event.clientY, moved: false };
@@ -57,6 +58,7 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
     if (!gesture) return;
 
     if (gesture.type === "pan") {
+      if (Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > DRAG_THRESHOLD) gesture.dragged = true;
       r.panBy(event.clientX - gesture.lastX, event.clientY - gesture.lastY);
       gesture.lastX = event.clientX;
       gesture.lastY = event.clientY;
@@ -99,6 +101,7 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
     clearLongPress();
     if (canvas.hasPointerCapture?.(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
     const current = gesture;
+    if (current?.type === "pan" && current.button === 2 && current.dragged) rightDragged = true;
     if (!current || !r) { gesture = null; return; }
 
     if (current.type === "select") {
@@ -134,9 +137,12 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
     renderer()?.clearSelectionRect();
   }
 
+  let rightDragged = false;
+
   function onContextMenu(event) {
     event.preventDefault();
     // 觸控長按會由 timer 下令；這裡只處理滑鼠右鍵，避免重複下令。
+    if (rightDragged) { rightDragged = false; return; }
     if (lastPointerType === "mouse") handlers.onCommand(event.clientX, event.clientY);
   }
 
