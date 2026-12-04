@@ -4,7 +4,6 @@ import { PALETTE, drawStructure, drawResourceNode } from "./sprites.js";
 const TILE_SIZE = 28;
 const MIN_ZOOM = 0.3;
 const MAX_ZOOM = 2.5;
-const EDGE_MARGIN = 96; // 平移時至少留這麼多像素的地圖在畫面內
 const COLORS = {
   background: "#101614", grid: "rgba(190, 200, 192, 0.12)",
   plain: "#2b3431", rough: "#363d39", water: "#1b3438"
@@ -21,8 +20,6 @@ export function createRenderer(canvas) {
   let selectionRect = null;
   let hoverCell = null;
   let buildPreview = null;
-  let terrainCache = null;
-  let terrainKey = "";
   let dirty = true;
 
   const invalidate = () => { dirty = true; };
@@ -30,7 +27,6 @@ export function createRenderer(canvas) {
 
   function setQuality(next) {
     quality = { ...DEFAULT_QUALITY, ...next };
-    terrainCache = null; // 紋理設定變動時重建地形快取
     invalidate();
   }
 
@@ -55,18 +51,19 @@ export function createRenderer(canvas) {
     }
     cssWidth = width;
     cssHeight = height;
-    clampCamera(currentMap);
+    clampCamera();
     invalidate();
   }
 
-  let currentMap = { width: 48, height: 32 };
+  // 地圖無邊界；初始取景使用的參考尺寸（一個起始區域）。
+  const VIEW_CELLS = { width: 48, height: 32 };
 
   const tileSize = () => TILE_SIZE * camera.zoom;
 
   function fitToView(world) {
-    const fit = Math.min(cssWidth / (world.width * TILE_SIZE), cssHeight / (world.height * TILE_SIZE));
+    const fit = Math.min(cssWidth / (VIEW_CELLS.width * TILE_SIZE), cssHeight / (VIEW_CELLS.height * TILE_SIZE));
     camera.zoom = Math.max(MIN_ZOOM, Math.min(1.25, fit * 0.96));
-    centerOn(world.width / 2, world.height / 2);
+    centerOn(VIEW_CELLS.width / 2, VIEW_CELLS.height / 2);
     camera.initialized = true;
   }
 
@@ -79,79 +76,63 @@ export function createRenderer(canvas) {
   function centerOn(cellX, cellY) {
     camera.x = cssWidth / 2 - cellX * tileSize();
     camera.y = cssHeight / 2 - cellY * tileSize();
-    clampCamera(currentMap);
+    clampCamera();
     invalidate();
   }
 
-  function clampCamera(map) {
-    const tile = tileSize();
-    const mapW = map.width * tile;
-    const mapH = map.height * tile;
-    camera.x = Math.min(cssWidth - Math.min(EDGE_MARGIN, mapW), Math.max(Math.min(EDGE_MARGIN, mapW) - mapW, camera.x));
-    camera.y = Math.min(cssHeight - Math.min(EDGE_MARGIN, mapH), Math.max(Math.min(EDGE_MARGIN, mapH) - mapH, camera.y));
-  }
+  // 地圖無邊界，平移不做範圍限制；保留函式以維持既有呼叫點。
+  function clampCamera() {}
 
-  /** 整張地形只畫一次到離屏畫布，之後每幀只做一次 drawImage。 */
-  function ensureTerrain(world) {
-    const scale = quality.terrainTexture ? 2 : 1;
-    const key = `${world.width}x${world.height}@${scale}`;
-    if (terrainCache && terrainKey === key) return;
-    const size = TILE_SIZE * scale;
-    const layer = document.createElement("canvas");
-    layer.width = world.width * size;
-    layer.height = world.height * size;
-    const lctx = layer.getContext("2d");
-    for (let y = 0; y < world.height; y++) {
-      for (let x = 0; x < world.width; x++) {
+  /** 只繪製視野內的格子（地圖無邊界，不再預先畫整張地形）。 */
+  function drawTerrain(world, minX, minY, maxX, maxY, tile) {
+    const texture = quality.terrainTexture && tile >= 16;
+    for (let y = minY; y < maxY; y++) {
+      for (let x = minX; x < maxX; x++) {
         const terrain = world.cells[y][x].terrain;
-        const px = x * size;
-        const py = y * size;
-        lctx.fillStyle = terrain === "water" ? COLORS.water : terrain === "rough" ? COLORS.rough : COLORS.plain;
-        lctx.fillRect(px, py, size, size);
-        if (!quality.terrainTexture) continue;
+        const sx = camera.x + x * tile;
+        const sy = camera.y + y * tile;
+        ctx.fillStyle = terrain === "water" ? COLORS.water : terrain === "rough" ? COLORS.rough : COLORS.plain;
+        ctx.fillRect(sx, sy, tile + 0.5, tile + 0.5);
+        if (!texture) continue;
         if (terrain === "plain") {
-          lctx.fillStyle = "rgba(205, 192, 164, 0.035)";
-          lctx.fillRect(px + size * 0.12, py + size * 0.12, size * 0.76, size * 0.76);
+          ctx.fillStyle = "rgba(205, 192, 164, 0.035)";
+          ctx.fillRect(sx + tile * 0.12, sy + tile * 0.12, tile * 0.76, tile * 0.76);
         } else if (terrain === "rough") {
-          lctx.strokeStyle = "rgba(8, 12, 14, 0.28)";
-          lctx.lineWidth = Math.max(1, size * 0.035);
-          lctx.beginPath();
+          ctx.strokeStyle = "rgba(8, 12, 14, 0.28)";
+          ctx.lineWidth = Math.max(1, tile * 0.035);
+          ctx.beginPath();
           for (let i = 0; i < 3; i++) {
-            lctx.moveTo(px + size * (0.15 + i * 0.25), py + size * 0.78);
-            lctx.lineTo(px + size * (0.45 + i * 0.25), py + size * 0.22);
+            ctx.moveTo(sx + tile * (0.15 + i * 0.25), sy + tile * 0.78);
+            ctx.lineTo(sx + tile * (0.45 + i * 0.25), sy + tile * 0.22);
           }
-          lctx.stroke();
+          ctx.stroke();
         } else {
-          lctx.strokeStyle = "rgba(150, 200, 210, 0.16)";
-          lctx.lineWidth = Math.max(1, size * 0.03);
-          lctx.beginPath();
-          lctx.moveTo(px + size * 0.2, py + size * 0.4); lctx.lineTo(px + size * 0.8, py + size * 0.4);
-          lctx.moveTo(px + size * 0.3, py + size * 0.64); lctx.lineTo(px + size * 0.7, py + size * 0.64);
-          lctx.stroke();
+          ctx.strokeStyle = "rgba(150, 200, 210, 0.16)";
+          ctx.lineWidth = Math.max(1, tile * 0.03);
+          ctx.beginPath();
+          ctx.moveTo(sx + tile * 0.2, sy + tile * 0.4); ctx.lineTo(sx + tile * 0.8, sy + tile * 0.4);
+          ctx.moveTo(sx + tile * 0.3, sy + tile * 0.64); ctx.lineTo(sx + tile * 0.7, sy + tile * 0.64);
+          ctx.stroke();
         }
       }
     }
-    terrainCache = layer;
-    terrainKey = key;
   }
 
   function draw(world) {
-    currentMap = world;
     if (!camera.initialized) fitToView(world);
-    ensureTerrain(world);
     ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
     ctx.fillStyle = COLORS.background;
     ctx.fillRect(0, 0, cssWidth, cssHeight);
 
     const tile = tileSize();
-    const minX = Math.max(0, Math.floor(-camera.x / tile));
-    const minY = Math.max(0, Math.floor(-camera.y / tile));
-    const maxX = Math.min(world.width, Math.ceil((cssWidth - camera.x) / tile));
-    const maxY = Math.min(world.height, Math.ceil((cssHeight - camera.y) / tile));
+    const minX = Math.floor(-camera.x / tile);
+    const minY = Math.floor(-camera.y / tile);
+    const maxX = Math.ceil((cssWidth - camera.x) / tile);
+    const maxY = Math.ceil((cssHeight - camera.y) / tile);
     if (maxX <= minX || maxY <= minY) return;
 
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(terrainCache, camera.x, camera.y, world.width * tile, world.height * tile);
+    drawTerrain(world, minX, minY, maxX, maxY, tile);
 
     ctx.fillStyle = "rgba(96, 188, 150, 0.13)";
     for (let y = minY; y < maxY; y++) {
@@ -311,7 +292,7 @@ export function createRenderer(canvas) {
   function panBy(dx, dy) {
     camera.x += dx;
     camera.y += dy;
-    clampCamera(currentMap);
+    clampCamera();
     invalidate();
   }
 
@@ -324,7 +305,7 @@ export function createRenderer(canvas) {
     camera.zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, camera.zoom * factor));
     camera.x = sx - beforeX * camera.zoom;
     camera.y = sy - beforeY * camera.zoom;
-    clampCamera(currentMap);
+    clampCamera();
     invalidate();
   }
 

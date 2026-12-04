@@ -1,5 +1,5 @@
 import { findPath } from "./pathfinding.js";
-import { MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MAP_HEIGHT as HEIGHT, MAP_WIDTH as WIDTH, terrainAt } from "../data/map.js";
+import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
 import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
@@ -15,10 +15,11 @@ import {
 const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 
-export function createWorld({ enemyAI = false } = {}) {
+export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
   const world = {
-    width: WIDTH,
-    height: HEIGHT,
+    seed: seed >>> 0,
+    chunks: new Map(),
+    _cellRows: new Map(),
     elapsedSeconds: 0,
     selectedUnitIds: [],
     selectedBuildingId: null,
@@ -26,12 +27,10 @@ export function createWorld({ enemyAI = false } = {}) {
     selectedTile: null,
     winner: null,
     nextEntityId: 1,
-    cells: Array.from({ length: HEIGHT }, (_, y) =>
-      Array.from({ length: WIDTH }, (_, x) => ({ terrain: terrainAt(x, y), blocked: false, owner: null }))
-    ),
+    cells: null,
     units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y)),
     structures: MAP_STRUCTURES.map(item => makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null)),
-    resourceNodes: MAP_NODES.map(node => makeResourceNode(node.id, node.type, node.x, node.y)),
+    resourceNodes: [],
     transferOrders: [],
     power: { capacity: 0, demand: 0, satisfaction: 1 },
     powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
@@ -40,13 +39,88 @@ export function createWorld({ enemyAI = false } = {}) {
     ai: enemyAI ? createAIState() : null,
     capturedCells: 0
   };
+  world.cells = createCellView(world);
   // 敵方只套用基礎規則：不受玩家政策影響。
   world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   for (const structure of world.structures) {
     world.cells[structure.y][structure.x].blocked = true;
     setCellOwner(world, structure.x, structure.y, structure.owner);
   }
+  // 起始區域（總部、據點、我方單位附近）預先生成，確保開局就有礦點可見。
+  for (let cy = -1; cy <= 2; cy++) for (let cx = -1; cx <= 8; cx++) getChunk(world, cx, cy);
   return world;
+}
+
+/** 以 world.cells[y][x] 存取格子；區塊依需要延遲生成（地圖無邊界）。 */
+function createCellView(world) {
+  return new Proxy({}, {
+    get: (_, yKey) => {
+      const y = Number(yKey);
+      if (!Number.isInteger(y) || String(y) !== String(yKey)) return undefined;
+      return new Proxy({}, {
+        get: (_, xKey) => {
+          const x = Number(xKey);
+          return Number.isInteger(x) && String(x) === String(xKey) ? getCell(world, x, y) : undefined;
+        }
+      });
+    }
+  });
+}
+
+function getChunk(world, cx, cy) {
+  const key = `${cx},${cy}`;
+  let chunk = world.chunks.get(key);
+  if (chunk) return chunk;
+  const cells = Array.from({ length: CHUNK_SIZE }, (_, ly) =>
+    Array.from({ length: CHUNK_SIZE }, (_, lx) => {
+      const x = cx * CHUNK_SIZE + lx, y = cy * CHUNK_SIZE + ly;
+      return { terrain: terrainAt(x, y, world.seed), blocked: false, owner: null };
+    })
+  );
+  chunk = { cells, nodes: [] };
+  world.chunks.set(key, chunk);
+  // 起始區域的保證礦點先放入，隨機礦點之後避開它們。
+  for (const fixed of MAP_NODES) {
+    if (Math.floor(fixed.x / CHUNK_SIZE) === cx && Math.floor(fixed.y / CHUNK_SIZE) === cy) {
+      const node = makeResourceNode(fixed.id, fixed.type, fixed.x, fixed.y);
+      chunk.nodes.push(node);
+      world.resourceNodes.push(node);
+    }
+  }
+  const hash = hash2(cx, cy, world.seed ^ 0x9e3779b9);
+  const count = 1 + (hash % 3 === 0 ? 1 : 0);
+  for (let i = 0; i < count; i++) {
+    const h = hash2(cx * 7 + i * 13, cy * 11 - i * 5, world.seed ^ 0xa511e9b3);
+    let x = cx * CHUNK_SIZE + 4 + h % 24;
+    let y = cy * CHUNK_SIZE + 4 + (h >>> 8) % 24;
+    for (let attempt = 0; attempt < 576; attempt++) {
+      const cell = cells[y - cy * CHUNK_SIZE][x - cx * CHUNK_SIZE];
+      const occupied = world.structures.some(item => item.x === x && item.y === y) ||
+        world.units.some(item => item.x === x && item.y === y) ||
+        chunk.nodes.some(item => item.x === x && item.y === y);
+      if (cell.terrain !== "water" && !occupied) break;
+      const offset = (attempt + 1) % 576;
+      x = cx * CHUNK_SIZE + 4 + (offset % 24);
+      y = cy * CHUNK_SIZE + 4 + Math.floor(offset / 24);
+    }
+    const type = h % 5 === 0 ? "rareMetal" : "commonMetal";
+    const node = makeResourceNode(`ore-${cx}-${cy}-${i}`, type, x, y);
+    chunk.nodes.push(node);
+    world.resourceNodes.push(node);
+  }
+  return chunk;
+}
+
+/** 取得座標所在的格子（必要時生成區塊）；非安全整數座標回傳不可通行的水域。 */
+export function getCell(world, x, y) {
+  if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) return { terrain: "water", blocked: true, owner: null };
+  const cx = Math.floor(x / CHUNK_SIZE), cy = Math.floor(y / CHUNK_SIZE);
+  return getChunk(world, cx, cy).cells[y - cy * CHUNK_SIZE][x - cx * CHUNK_SIZE];
+}
+
+/** 確保座標所在區塊已生成，讓該處礦點出現在 world.resourceNodes 中。 */
+function ensureChunkAt(world, x, y) {
+  getCell(world, x, y);
 }
 
 function makeBuilding(id, type, owner, x, y, inventory = {}, customLabel = null) {
@@ -88,6 +162,7 @@ export function selectAt(world, x, y, additive = false) {
     world.selectedBuildingId = building.id;
     return { type: "building", entity: building };
   }
+  ensureChunkAt(world, x, y);
   const node = world.resourceNodes.find(item => item.x === x && item.y === y);
   if (node) {
     world.selectedUnitIds = [];
@@ -147,7 +222,7 @@ function findFormationSlot(world, x, y, unitId, claimed) {
   }
   for (const offset of offsets) {
     const target = { x: x + offset.x, y: y + offset.y };
-    const key = target.y * world.width + target.x;
+    const key = `${target.x},${target.y}`;
     if (claimed.has(key) || !isWalkable(world, target.x, target.y, unitId)) continue;
     claimed.add(key);
     return target;
@@ -163,6 +238,7 @@ export function checkBuild(world, type, x, y, owner = "player") {
   const definition = BUILDING_DEFINITIONS[type];
   if (!definition || type === "hq" || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
   if (owner === "player" && !isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
+  ensureChunkAt(world, x, y);
   if (!isWalkable(world, x, y, null) || world.resourceNodes.some(node => node.x === x && node.y === y)) {
     return { ok: false, reason: "該位置無法建造。" };
   }
@@ -200,6 +276,9 @@ export function buildAt(world, type, x, y, owner = "player") {
 }
 
 function findNearbyDeposit(world, deposit, x, y) {
+  for (let cy = Math.floor((y - 3) / CHUNK_SIZE); cy <= Math.floor((y + 3) / CHUNK_SIZE); cy++) {
+    for (let cx = Math.floor((x - 3) / CHUNK_SIZE); cx <= Math.floor((x + 3) / CHUNK_SIZE); cx++) getChunk(world, cx, cy);
+  }
   return world.resourceNodes
     .filter(node => node.type === deposit && node.amount > 0 && Math.abs(node.x - x) + Math.abs(node.y - y) <= 3)
     .sort((a, b) => Math.abs(a.x - x) + Math.abs(a.y - y) - Math.abs(b.x - x) - Math.abs(b.y - y))[0] || null;
@@ -540,6 +619,7 @@ export function getResourceDefinitions() { return RESOURCE_DEFINITIONS; }
 export function getResourceNodeDefinitions() { return RESOURCE_NODE_DEFINITIONS; }
 
 export function getResourceNodeAt(world, x, y) {
+  ensureChunkAt(world, x, y);
   return world.resourceNodes.find(item => item.x === x && item.y === y) || null;
 }
 

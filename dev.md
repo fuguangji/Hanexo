@@ -42,18 +42,19 @@
 礦點定義在 `src/data/map.js`：
 
 - `RESOURCE_NODE_DEFINITIONS`：礦點種類（儲量、顏色、縮寫）。新增種類後，還要在 `buildings.js` 的礦井 `extractor.deposit` 指定它。
-- `MAP_NODES`：每個礦點的位置。`type` 必須是上面的鍵，`x`、`y` 為格座標。
+- `MAP_NODES`：起始區域的保證礦點（生成區塊時優先放入，id 固定）。`type` 必須是上面的鍵，`x`、`y` 為格座標。
+- 其餘礦點由 `world.js` 的 `getChunk` 依種子在每個 32 × 32 區塊內程序生成；同種子結果固定。
 
 礦井必須建在礦點 3 格（曼哈頓距離）內。檢視器點擊礦點會顯示剩餘量、正在開採的礦井與產能。
 
 ## 修改地圖
 
-- 尺寸：`MAP_WIDTH`、`MAP_HEIGHT`。
-- 地形：`terrainAt(x, y)` 是純函式，回傳 `plain`、`rough` 或 `water`。
+- 地圖無邊界，沒有尺寸常數。起始區域 `START_ZONE`（0–47, 0–31）沿用固定地形；區域外由 `terrainAt(x, y, seed)` 依種子程序生成。
+- 地形：`terrainAt(x, y, seed)` 是純函式，回傳 `plain`、`rough` 或 `water`。
 - 起始建築：`MAP_STRUCTURES`。總部的 id 必須維持 `hq-player` 與 `hq-enemy`，程式會以它們判斷勝負。
 - 起始單位：`MAP_UNITS`。
 
-修改後請確認 `src/data/ai-plan.js` 的敵方座標仍在敵方基地附近。
+修改後請確認 `src/data/ai-plan.js` 的敵方座標仍在敵方基地附近。敵方總部在 (43, 16)，據點在 (24, 7) 與 (24, 25)，皆位於起始區域內。
 
 ## 懸浮資訊卡
 

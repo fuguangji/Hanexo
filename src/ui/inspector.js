@@ -68,7 +68,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
       renderNodeInfo(ctx, world, selected.node);
     } else {
       const { x, y } = selected.tile;
-      title.append(icon(TERRAIN_DEFINITIONS[terrainAt(x, y)].icon, 20), el("span", "", TERRAIN_DEFINITIONS[terrainAt(x, y)].label));
+      title.append(icon(TERRAIN_DEFINITIONS[terrainAt(x, y, world.seed)].icon, 20), el("span", "", TERRAIN_DEFINITIONS[terrainAt(x, y)].label));
       renderTileInfo(ctx, world, x, y);
     }
   }

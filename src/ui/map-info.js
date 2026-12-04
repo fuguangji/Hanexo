@@ -39,7 +39,7 @@ export function renderNodeInfo(ctx, world, node) {
 
 export function renderTileInfo(ctx, world, x, y) {
   const { root } = ctx;
-  const terrain = TERRAIN_DEFINITIONS[terrainAt(x, y)];
+  const terrain = TERRAIN_DEFINITIONS[terrainAt(x, y, world.seed)];
   root.append(el("p", "muted-copy", terrain.description));
   root.append(line("tile", `${x}, ${y}`, "座標"));
   const outpost = world.structures.find(item => item.x === x && item.y === y);

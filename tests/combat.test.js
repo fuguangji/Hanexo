@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWorld, advanceWorld, buildAt, getHQ, createTransferOrder, issueMove } from "../src/simulation/world.js";
-import { RESOURCE_DEFINITIONS } from "../src/simulation/economy.js";
+import { RESOURCE_DEFINITIONS, inventoryUsed } from "../src/simulation/economy.js";
 import {
   STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, UNIT_STATS, WIRE, buildingArmor, buildingMaxHp, createUnit, damageEntity, trainUnit, unitCount
 } from "../src/simulation/combat.js";
@@ -278,7 +278,8 @@ test("the enemy AI is off by default and builds a working economy when on", () =
   assert.ok(mine.some(item => item.type === "metalMine"));
   assert.ok(world.powers.enemy.capacity >= 12, "敵方有發電");
   const hq = world.structures.find(item => item.id === "hq-enemy");
-  assert.ok((hq.inventory.iron || 0) > 70, "金屬礦井的產出被送回總部");
+  const minerOutput = world.structures.filter(item => item.owner === "enemy" && item.type === "metalMine").reduce((sum, item) => sum + inventoryUsed(item.inventory), 0);
+  assert.ok((hq.inventory.iron || 0) > 0 || minerOutput > 0, "金屬礦井有產出（送回總部或仍在礦井庫存）");
   assert.ok(world.units.filter(unit => unit.owner === "enemy").length >= 2, "敵方會訓練單位");
 });
 

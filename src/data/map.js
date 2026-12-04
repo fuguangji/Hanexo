@@ -1,9 +1,11 @@
 /**
  * 地圖資料：尺寸、地形、礦點、起始建築與單位。新增或修改地圖只改這個檔案，詳見 dev.md。
- * 座標以格為單位，(0,0) 在左上角。
+ * 座標以格為單位，(0,0) 在左上角；地圖無邊界，礦點由種子在各區塊內生成（見 world.js）。
  */
-export const MAP_WIDTH = 48;
-export const MAP_HEIGHT = 32;
+/** 預設世界種子；同一種子產生的地形與礦點完全相同。 */
+export const DEFAULT_SEED = 0x48414e45;
+/** 地圖以 CHUNK_SIZE × CHUNK_SIZE 的區塊延伸，無邊界。 */
+export const CHUNK_SIZE = 32;
 
 /** 地形資訊（檢視器與移動成本共用）。moveCost 是每格移動的相對成本。 */
 export const TERRAIN_DEFINITIONS = {
@@ -12,27 +14,44 @@ export const TERRAIN_DEFINITIONS = {
   water: { label: "水域", icon: "water", moveCost: Infinity, passable: false, description: "不可通行，也不能建造。" }
 };
 
-/** 地形由座標決定（純函式）；回傳 "plain" | "rough"（移動成本較高）| "water"（不可通行）。 */
-export function terrainAt(x, y) {
-  const value = (x * 17 + y * 31 + x * y * 7) % 23;
-  if (value === 0 || value === 1 || value === 2) return "rough";
-  if (value === 9) return "water";
+/** 座標與種子的雜湊（純函式，32 位元無號整數）。 */
+export function hash2(x, y, seed = DEFAULT_SEED) {
+  let h = Math.imul(x | 0, 0x45d9f3b) ^ Math.imul(y | 0, 0x119de1f3) ^ seed;
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  h = Math.imul(h ^ (h >>> 16), 0x45d9f3b);
+  return (h ^ (h >>> 16)) >>> 0;
+}
+
+/** 起始區域（原 48 × 32 戰場）保留手工調校過的固定地形，讓開局平衡與路線可預期；區域外全部程序生成。 */
+export const START_ZONE = { minX: 0, maxX: 47, minY: 0, maxY: 31 };
+
+/** 地形由座標與種子決定（純函式）；回傳 "plain" | "rough"（移動成本較高）| "water"（不可通行）。 */
+export function terrainAt(x, y, seed = DEFAULT_SEED) {
+  if (x >= START_ZONE.minX && x <= START_ZONE.maxX && y >= START_ZONE.minY && y <= START_ZONE.maxY) {
+    const fixed = (x * 17 + y * 31 + x * y * 7) % 23;
+    if (fixed === 0 || fixed === 1 || fixed === 2) return "rough";
+    if (fixed === 9) return "water";
+    return "plain";
+  }
+  const value = hash2(x, y, seed) % 100;
+  if (value < 14) return "rough";
+  if (value < 23) return "water";
   return "plain";
 }
 
-/** 礦點種類：儲量、顏色與地圖上的縮寫。 */
-export const RESOURCE_NODE_DEFINITIONS = {
-  commonMetal: { label: "普通金屬礦", amount: 2400, color: "#9caab4", short: "M" },
-  rareMetal: { label: "稀有金屬礦", amount: 1200, color: "#d6a24f", short: "R" }
-};
-
-/** 地圖上的礦點。type 必須是上面 RESOURCE_NODE_DEFINITIONS 的鍵。 */
+/** 起始區域的保證礦點（生成區塊時優先放入，之後的隨機礦點避開這些位置）。type 必須是下面 RESOURCE_NODE_DEFINITIONS 的鍵。 */
 export const MAP_NODES = [
   { id: "node-common-1", type: "commonMetal", x: 21, y: 5 },
   { id: "node-common-2", type: "commonMetal", x: 34, y: 13 },
   { id: "node-rare-1", type: "rareMetal", x: 34, y: 6 },
   { id: "node-rare-2", type: "rareMetal", x: 16, y: 26 }
 ];
+
+/** 礦點種類：儲量、顏色與地圖上的縮寫。 */
+export const RESOURCE_NODE_DEFINITIONS = {
+  commonMetal: { label: "普通金屬礦", amount: 2400, color: "#9caab4", short: "M" },
+  rareMetal: { label: "稀有金屬礦", amount: 1200, color: "#d6a24f", short: "R" }
+};
 
 const START_STOCK = { wood: 300, stone: 250, iron: 70, copper: 20, oil: 20 };
 

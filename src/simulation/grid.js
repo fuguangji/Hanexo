@@ -1,6 +1,6 @@
 /** 格網與地形的共用小工具（世界、戰鬥、AI 都會用到）。 */
 export function inside(world, x, y) {
-  return x >= 0 && y >= 0 && x < world.width && y < world.height;
+  return Number.isSafeInteger(x) && Number.isSafeInteger(y);
 }
 
 export function isWalkable(world, x, y, ignoreUnitId) {
