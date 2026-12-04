@@ -20,7 +20,7 @@
         <button type="button" class="icon-button" data-open-settings aria-haspopup="dialog" aria-label="畫質設定" title="畫質設定（G）"><span data-icon="settings"></span></button>
         <button type="button" class="icon-button" id="tech-open" aria-haspopup="dialog" aria-label="科技樹與政策" title="科技樹與政策（T）"><span data-icon="tech"></span></button>
         <button type="button" class="icon-button" id="help-open" aria-haspopup="dialog" aria-label="快捷鍵說明" title="快捷鍵說明（?）"><span data-icon="help"></span></button>
-        <button id="account-button" class="tool-button account-button" type="button" aria-label="前往共用帳號中心" disabled>確認帳號中…</button>
+        <button id="account-button" class="icon-button account-button" type="button" aria-label="確認帳號中" title="前往共用帳號中心" disabled><span data-icon="user"></span></button>
       </div>
     </header>
 
@@ -40,10 +40,9 @@
     <section id="game-screen" class="screen game-screen" hidden>
       <div class="game-toolbar plate">
         <button id="back-home" type="button" class="icon-button" aria-label="回主選單" title="回主選單"><span data-icon="back"></span></button>
-        <div class="game-title"><strong>FRONTIER / 01</strong><span>建立工業體系，攻陷敵方總指揮部</span></div>
         <div class="time-controls">
           <span class="lcd" id="strip-time" aria-label="模擬時間">00:00</span>
-          <span id="clock-state" class="clock-state" data-state="running" role="status">運行中</span>
+          <span id="clock-state" class="clock-state sr-only" data-state="running" role="status">運行中</span><span class="clock-dot" aria-hidden="true"></span>
           <button id="pause-button" type="button" class="icon-button" aria-pressed="false" aria-label="暫停" title="暫停（空白）"><span data-icon="pause"></span></button>
           <div class="speed-group" role="group" aria-label="模擬速度">
             <button type="button" class="icon-button speed-button active" data-speed="1" aria-pressed="true" aria-label="1 倍速" title="1 倍速（Z）"><span data-icon="speed1"></span></button>
@@ -55,29 +54,18 @@
 
       <div class="game-layout">
         <aside id="side-panel" class="side-panel" data-open="false" aria-label="控制面板">
-          <button id="panel-toggle" type="button" class="drawer-handle" aria-expanded="false" aria-controls="panel-scroll">
-            <span class="grip" aria-hidden="true"></span><span class="drawer-label">控制面板</span><span id="inspector-hint" class="drawer-hint">未選取</span>
+          <button id="panel-toggle" type="button" class="drawer-handle" aria-expanded="false" aria-controls="panel-scroll" aria-label="控制面板" title="控制面板">
+            <span class="grip" aria-hidden="true"></span><span data-icon="hammer"></span>
           </button>
           <div id="panel-scroll" class="panel-scroll">
             <section class="panel-block stats-block" aria-label="戰場概況">
-              <div class="stat-cell"><span>時間</span><strong id="time-value" class="lcd">00:00</strong></div>
-              <div class="stat-cell"><span>單位</span><strong id="unit-value" class="lcd">3</strong></div>
-              <div class="stat-cell"><span>建築</span><strong id="building-value" class="lcd">1</strong></div>
-              <div class="stat-cell"><span>控制</span><strong id="territory-value" class="lcd">1</strong></div>
+              <div class="stat-cell" title="我方單位"><span data-icon="unit"></span><strong id="unit-value" class="lcd">3</strong></div>
+              <div class="stat-cell" title="建築數量"><span data-icon="building"></span><strong id="building-value" class="lcd">1</strong></div>
+              <div class="stat-cell" title="控制格數"><span data-icon="flag"></span><strong id="territory-value" class="lcd">1</strong></div>
             </section>
             <section class="panel-block" id="build-panel" aria-label="建造">
-              <h2 class="block-title"><span>建造</span><small id="build-count"></small></h2>
               <div id="build-menu" class="build-menu"></div>
-              <button id="cancel-build" type="button" class="small-button full-width" hidden><span data-icon="close"></span>取消建造</button>
-            </section>
-            <section class="panel-block" id="inspector-panel" aria-label="選取資訊">
-              <h2 class="block-title"><span>選取</span></h2>
-              <div id="inspector"><p class="muted-copy">點擊單位、建築或礦點以查看資訊。</p></div>
-            </section>
-            <section class="panel-block" id="logistics-panel" aria-label="物流">
-              <h2 class="block-title"><span>物流調撥</span></h2>
-              <div id="transfer-section" hidden><div id="transfer-form"></div></div>
-              <p class="muted-copy" id="transfer-empty">選取一座建築，且至少還有另一座同陣營建築，才能調撥。</p>
+              <button id="cancel-build" type="button" class="icon-button full-width" hidden aria-label="取消建造" title="取消建造（Esc）"><span data-icon="close"></span></button>
             </section>
           </div>
         </aside>
@@ -93,7 +81,12 @@
               <button id="view-fit" type="button" class="map-tool" aria-label="顯示整張地圖" title="顯示整張地圖（F）"><span data-icon="fit"></span></button>
               <button id="view-hq" type="button" class="map-tool" aria-label="回到總部" title="回到總部（H）"><span data-icon="hq"></span></button>
             </div>
-            <div class="map-readout"><span>48 × 32</span><span id="zoom-value">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
+            <div class="map-readout"><span id="zoom-value">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
+            <section id="info-card" class="info-card plate" hidden aria-live="polite">
+              <header class="info-head"><span class="info-title" id="info-title"></span><button type="button" class="icon-button small" data-close-card aria-label="關閉" title="關閉（Esc）"><span data-icon="close"></span></button></header>
+              <div id="inspector" class="info-body"></div>
+              <div id="transfer-section" class="transfer-row" hidden><div id="transfer-form" class="transfer-form"></div></div>
+            </section>
           </div>
           <div id="game-message" class="game-message" aria-live="polite"></div>
         </div>

@@ -8,7 +8,6 @@ import { createInspector } from "./ui/inspector.js";
 import { createTechPanel } from "./ui/tech-panel.js";
 import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
-import { BUILDING_ORDER } from "./simulation/economy.js";
 import { getNodeInfo } from "./simulation/world.js";
 import { trainUnit } from "./simulation/combat.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
@@ -97,7 +96,8 @@ const accountButton = $("#account-button");
 const account = connectAccount({
   onChange: state => {
     const view = describeAccount(state);
-    accountButton.textContent = view.label;
+    accountButton.replaceChildren(icon(view.signedIn ? "user" : "login", 20));
+    accountButton.setAttribute("aria-label", view.label);
     accountButton.title = view.title;
     accountButton.disabled = view.busy;
     accountButton.dataset.signedIn = String(view.signedIn);
@@ -113,26 +113,23 @@ function showNotice(text) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => notice.classList.remove("visible"), 2800);
 }
-function say(text, success = false) {
-  message.textContent = text;
-  message.classList.toggle("success", success);
-}
+/** 操作回饋文字已改由圖示與懸浮卡片表達；這裡保留呼叫點但不顯示文字。 */
+function say() {}
 
 // ---------- 建造選單 ----------
 const buildMenu = createBuildMenu({ root: $("#build-menu"), onSelect: type => setBuildMode(type) });
-$("#build-count").textContent = `${BUILDING_ORDER.length} 種`;
 
 // ---------- 檢視器 ----------
 const inspector = createInspector({
   root: $("#inspector"),
+  card: $("#info-card"),
+  title: $("#info-title"),
   transferSection: $("#transfer-section"),
   transferForm: $("#transfer-form"),
-  hint: $("#inspector-hint"),
   getWorld: () => world,
   notify: showNotice,
   onWorldChange: () => updateHud(true),
-  isInspectorOpen: () => true,
-  isLogisticsOpen: () => true
+  onClose: () => clearSelection()
 });
 
 const techPanel = createTechPanel({
@@ -367,7 +364,6 @@ function updateZoomReadout() {
 function updateHud(force = false) {
   if (!world) return;
   const stats = getWorldStats(world);
-  $("#time-value").textContent = formatTime(stats.elapsedSeconds);
   $("#unit-value").textContent = String(stats.playerUnits);
   $("#building-value").textContent = String(stats.buildings);
   $("#territory-value").textContent = String(stats.capturedCells);
@@ -386,13 +382,16 @@ function updateHud(force = false) {
   const definitions = getResourceDefinitions();
   const power = el("div", `resource-chip power-chip ${demand <= 0 ? "idle" : satisfaction >= 0.999 ? "ok" : satisfaction > 0 ? "low" : "out"}`);
   power.title = "電網：供電容量 / 用電需求";
-  power.append(el("i", "led"), el("span", "", "電力"), el("strong", "", `${formatAmount(Math.min(capacity, demand))}/${formatAmount(capacity)}`));
+  power.setAttribute("aria-label", `電力 ${formatAmount(Math.min(capacity, demand))}/${formatAmount(capacity)}`);
+  power.append(icon("power", 16), el("strong", "", `${formatAmount(Math.min(capacity, demand))}/${formatAmount(capacity)}`));
   strip.append(power);
   for (const [resource, amount] of entries) {
     const chip = el("div", "resource-chip");
     const swatch = el("i", "swatch");
     swatch.style.background = definitions[resource]?.color || "#999";
-    chip.append(swatch, el("span", "", definitions[resource]?.label || resource), el("strong", "", formatAmount(amount)));
+    chip.title = definitions[resource]?.label || resource;
+    chip.setAttribute("aria-label", `${definitions[resource]?.label || resource} ${formatAmount(amount)}`);
+    chip.append(swatch, el("strong", "", formatAmount(amount)));
     strip.append(chip);
   }
 
@@ -403,7 +402,7 @@ const isMobileLayout = () => matchMedia("(max-width: 900px)").matches;
 function setDrawer(open) {
   sidePanel.dataset.open = String(open);
   panelToggle.setAttribute("aria-expanded", String(open));
-  panelToggle.querySelector(".drawer-label").textContent = open ? "收起面板" : "控制面板";
+  panelToggle.setAttribute("aria-label", open ? "收起面板" : "控制面板");
   requestAnimationFrame(resizeCanvas);
 }
 function closeDrawer() { setDrawer(false); }
@@ -417,6 +416,7 @@ document.querySelectorAll("[data-mode]").forEach(button => button.addEventListen
 }));
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
 $("#back-home").addEventListener("click", returnHome);
+
 pauseButton.addEventListener("click", togglePause);
 document.querySelectorAll("[data-speed]").forEach(button => button.addEventListener("click", () => setSpeed(Number(button.dataset.speed))));
 $("#cancel-build").addEventListener("click", () => setBuildMode(null));
@@ -436,7 +436,7 @@ function anyDialogOpen() { return Boolean(document.querySelector("dialog[open]")
 
 function togglePause() { paused = !paused; updateControls(); }
 function setSpeed(value) { speed = value; updateControls(); }
-function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; renderer.invalidate(); inspector.refresh(true); }
+function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null; renderer.invalidate(); inspector.refresh(true); }
 
 const ACTIONS = {
   pause: togglePause,
@@ -450,7 +450,7 @@ const ACTIONS = {
   zoomOut: () => { renderer.zoomCenter(0.87); updateZoomReadout(); },
   selectAll: () => {
     world.selectedUnitIds = world.units.filter(unit => unit.owner === "player").map(unit => unit.id);
-    world.selectedBuildingId = null; world.selectedNodeId = null;
+    world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null;
     renderer.invalidate(); inspector.refresh(true);
   },
   cancel: () => { if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },

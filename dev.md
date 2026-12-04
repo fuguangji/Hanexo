@@ -7,7 +7,7 @@
 | 檔案 | 內容 | 何時改 |
 |---|---|---|
 | `src/data/buildings.js` | 全部建築的資料表（成本、用電、產出、耐久、武器、圖示色） | 新增或平衡建築 |
-| `src/data/map.js` | 地圖尺寸、地形函式、礦點、起始建築與單位 | 新增礦點、改地圖 |
+| `src/data/map.js` | 地圖尺寸、地形定義（名稱、說明、移動成本）、地形函式、礦點、起始建築與單位 | 新增礦點、改地圖、改地形資訊 |
 | `src/data/ai-plan.js` | 敵方 AI 的建造順序與補強建築 | 改敵方基地佈局、難度 |
 | `src/simulation/economy.js` | 資源定義、配方（重新匯出建築資料） | 新增資源或配方 |
 | `src/simulation/tech.js` | 科技樹、政策、政策效果 | 新增科技或政策 |
@@ -18,7 +18,9 @@
 | `src/ui/building-icons.js` | 建築圖示（由遊戲繪圖自動產生） | 很少需要改 |
 | `src/ui/hotkeys.js` | 快捷鍵登記表 | 新增快捷鍵 |
 | `src/ui/build-menu.js` | 建造選單（分類、圖示格） | 改版面 |
-| `src/ui/inspector.js` | 選取資訊（單位、建築、礦點） | 新增資訊欄位 |
+| `src/ui/inspector.js` | 懸浮資訊卡的開關、標題、物資調撥 | 改卡片行為 |
+| `src/ui/building-info.js` | 建築的資訊區塊（庫存、升級、訓練、採集、發電、攻擊站、生產排程） | 新增建築的顯示欄位 |
+| `src/ui/map-info.js` | 礦點與任意地塊的資訊區塊 | 新增地塊或礦點的顯示欄位 |
 | `src/render/sprites.js` | 建築與礦點的繪圖函式 | 新增建築外觀 |
 
 ## 新增一座建築
@@ -53,6 +55,18 @@
 
 修改後請確認 `src/data/ai-plan.js` 的敵方座標仍在敵方基地附近。
 
+## 懸浮資訊卡
+
+選取單位、建築、礦點或任意地塊時，地圖上會自動出現資訊卡（`#info-card`，由 `inspector.js` 控制）。
+
+- 建築：`building-info.js` 的 `renderBuildingInfo`。升級區塊目前只顯示等級，按鈕停用，待升級規則實作後接上。
+- 礦點與地塊：`map-info.js`。地塊資訊來自 `src/data/map.js` 的 `TERRAIN_DEFINITIONS`，新增地形時在這裡加一筆（`label`、`icon`、`description`、`moveCost`、`passable`），再於 `icons.js` 加對應圖示，並在 `terrainAt` 回傳新值。
+- 物資調撥表單直接放在建築卡片底部，只在我方建築且有其他我方建築時出現。
+
+卡片關閉：按卡片右上角的 ×，或按 Esc（清除選取）。
+
+原則：畫面本身不顯示操作說明文字，所有按鈕都是圖示，文字資訊用 `title` 懸浮提示或放在資訊卡中。
+
 ## 新增快捷鍵
 
 1. 在 `src/ui/hotkeys.js` 的 `HOTKEYS` 加一筆：`id`、`group`、`label`、`show`（顯示文字），並提供 `codes`（KeyboardEvent.code，與鍵盤配置無關）或 `keys`（符號鍵）。`ctrl: true` 表示需要 Ctrl。
@@ -84,7 +98,7 @@
 
 ## 新增介面圖示
 
-在 `src/ui/icons.js` 的 `ICONS` 加一筆 SVG path（24×24 座標，線條 2px）。在 HTML 中寫 `<span data-icon="名稱"></span>`，`main.js` 啟動時會自動替換成 SVG；在 JS 中用 `icon("名稱", size)`。
+在 `src/ui/icons.js` 的 `ICONS` 加一筆 SVG path（24×24 座標，線條 2px）。在 HTML 中寫 `<span data-icon="名稱"></span>`，`main.js` 啟動時會自動替換成 SVG；在 JS 中用 `icon("名稱", size)`。按鈕一律使用 `icon-button` 類別，並設定 `aria-label` 與 `title`。
 
 建築圖示不需要手畫：`building-icons.js` 直接呼叫 `sprites.js` 的繪圖函式並快取成圖片，所以新增建築後圖示會自動出現。
 

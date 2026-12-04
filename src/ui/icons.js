@@ -33,7 +33,22 @@ const ICONS = {
   munitions: "M9 20V9l3-5 3 5v11zM9 14h6",
   aviation: "M12 3l2 7 8 3v2l-8-1-1 5 3 2v1l-5-1-5 1v-1l3-2-1-5-8 1v-2l8-3z",
   defense: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
-  storage: "M4 8l8-4 8 4v10l-8 4-8-4zM4 8l8 4 8-4M12 12v10"
+  storage: "M4 8l8-4 8 4v10l-8 4-8-4zM4 8l8 4 8-4M12 12v10",
+  // 介面與資訊
+  hammer: "M14 4l6 6-3 3-6-6zM11 7l-7 7 3 3 7-7M4 20l2-2",
+  clock: "M12 3a9 9 0 100 18 9 9 0 000-18zM12 7v5l3 2",
+  flag: "M5 21V4M5 4h11l-2 4 2 4H5",
+  user: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21a8 8 0 0116 0",
+  login: "M10 17l5-5-5-5M15 12H3M14 4h5a2 2 0 012 2v12a2 2 0 01-2 2h-5",
+  transfer: "M4 8h13l-3-3M20 16H7l3 3",
+  upgrade: "M12 19V5M6 11l6-6 6 6",
+  send: "M4 12l16-8-6 16-2-7z",
+  plain: "M3 17c3-3 6 3 9 0s6 3 9 0M3 9c3-3 6 3 9 0s6 3 9 0",
+  rough: "M2 20l7-12 4 6 2-3 5 9z",
+  water: "M3 9c2.5-2 4.5 2 7 0s4.5 2 7 0 4.5 2 4 0M3 15c2.5-2 4.5 2 7 0s4.5 2 7 0 4.5 2 4 0",
+  tile: "M4 4h16v16H4zM4 12h16M12 4v16",
+  node: "M12 3l8 6-8 12L4 9z",
+  power: "M13 3L5 14h6l-1 7 8-11h-6z"
 };
 
 export function icon(name, size = 20) {

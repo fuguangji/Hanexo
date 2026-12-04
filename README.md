@@ -425,6 +425,8 @@ Vite 建置 base 固定為 `/Hanexo/`，對應正式網址：
 
 ## 專案結構
 
+新增建築、礦點、地圖與快捷鍵的方法見 [dev.md](dev.md)。
+
 ```text
 Hanexo/
 ├── .github/workflows/deploy.yml
@@ -440,6 +442,10 @@ Hanexo/
 │   │   ├── ai.js
 │   │   ├── combat.js
 │   │   ├── economy.js
+│   ├── data/
+│   │   ├── buildings.js
+│   │   ├── map.js
+│   │   └── ai-plan.js
 │   │   ├── grid.js
 │   │   ├── pathfinding.js
 │   │   ├── tech.js
@@ -448,6 +454,11 @@ Hanexo/
 │       ├── build-menu.js
 │       ├── dom.js
 │       ├── inspector.js
+│       ├── building-info.js
+│       ├── map-info.js
+│       ├── building-icons.js
+│       ├── icons.js
+│       ├── hotkeys.js
 │       ├── tech-panel.js
 │       └── settings-dialog.js
 ├── tests/

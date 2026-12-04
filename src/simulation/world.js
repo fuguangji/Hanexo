@@ -23,6 +23,7 @@ export function createWorld({ enemyAI = false } = {}) {
     selectedUnitIds: [],
     selectedBuildingId: null,
     selectedNodeId: null,
+    selectedTile: null,
     winner: null,
     nextEntityId: 1,
     cells: Array.from({ length: HEIGHT }, (_, y) =>
@@ -66,6 +67,7 @@ function makeResourceNode(id, type, x, y) {
 }
 
 export function selectAt(world, x, y, additive = false) {
+  world.selectedTile = null;
   const unit = world.units.find(item => item.owner === "player" && item.x === x && item.y === y);
   if (unit) {
     world.selectedBuildingId = null;
@@ -79,7 +81,7 @@ export function selectAt(world, x, y, additive = false) {
     }
     return { type: "unit", entity: unit };
   }
-  const building = world.structures.find(item => item.owner === "player" && item.x === x && item.y === y);
+  const building = world.structures.find(item => item.x === x && item.y === y && item.owner !== "neutral");
   if (building) {
     world.selectedUnitIds = [];
     world.selectedNodeId = null;
@@ -93,12 +95,12 @@ export function selectAt(world, x, y, additive = false) {
     world.selectedNodeId = node.id;
     return { type: "node", entity: node };
   }
-  if (!additive) {
-    world.selectedUnitIds = [];
-    world.selectedBuildingId = null;
-    world.selectedNodeId = null;
-  }
-  return null;
+  // 其餘地塊（空地、崎嶇地、水域、中立據點）都有資訊可看。
+  world.selectedUnitIds = additive ? world.selectedUnitIds : [];
+  world.selectedBuildingId = null;
+  world.selectedNodeId = null;
+  world.selectedTile = { x, y };
+  return { type: "tile", entity: { x, y } };
 }
 
 export function selectUnitsInRect(world, bounds, additive = false) {
@@ -107,6 +109,7 @@ export function selectUnitsInRect(world, bounds, additive = false) {
   ).map(unit => unit.id);
   world.selectedBuildingId = null;
   world.selectedNodeId = null;
+  world.selectedTile = null;
   world.selectedUnitIds = additive
     ? [...new Set([...world.selectedUnitIds, ...selected])]
     : selected;
@@ -190,6 +193,7 @@ export function buildAt(world, type, x, y, owner = "player") {
   if (owner === "player") {
     world.selectedBuildingId = id;
     world.selectedNodeId = null;
+    world.selectedTile = null;
     world.selectedUnitIds = [];
   }
   return { ok: true, building };
@@ -524,7 +528,8 @@ export function getSelectedEntities(world) {
   return {
     units: world.units.filter(unit => world.selectedUnitIds.includes(unit.id)),
     building: world.structures.find(item => item.id === world.selectedBuildingId) || null,
-    node: world.resourceNodes.find(item => item.id === world.selectedNodeId) || null
+    node: world.resourceNodes.find(item => item.id === world.selectedNodeId) || null,
+    tile: world.selectedTile
   };
 }
 
@@ -533,6 +538,10 @@ export function getBuildingDefinitions() { return BUILDING_DEFINITIONS; }
 export function getRecipeDefinitions() { return RECIPES; }
 export function getResourceDefinitions() { return RESOURCE_DEFINITIONS; }
 export function getResourceNodeDefinitions() { return RESOURCE_NODE_DEFINITIONS; }
+
+export function getResourceNodeAt(world, x, y) {
+  return world.resourceNodes.find(item => item.x === x && item.y === y) || null;
+}
 
 /** 採集建築的即時狀態：產出、速率、對應礦點與阻塞原因（檢視器使用）。 */
 export function getExtractionInfo(world, building) {

@@ -1,0 +1,208 @@
+/**
+ * 建築資訊區塊（懸浮卡片內容）：庫存、升級、訓練、採集、發電、攻擊站與生產排程。
+ * 新增建築的顯示規則時改這裡；建築本身的數值在 src/data/buildings.js。
+ * ctx: { root, notify, onWorldChange, refresh }
+ */
+import {
+  addProductionJob, removeProductionJob, adjustProductionAllocation, setBuildingOutput, getBuildingDefinitions,
+  getRecipeDefinitions, getResourceDefinitions, getExtractionInfo
+} from "../simulation/world.js";
+import { STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, WIRE, trainUnit, unitCount, weaponsFor } from "../simulation/combat.js";
+import { generatorSpec, powerFactor } from "../simulation/tech.js";
+import { el, formatAmount, inventoryTotal } from "./dom.js";
+import { icon } from "./icons.js";
+
+const JOB_STATES = { waiting: "待命", working: "生產中", paused: "已暫停" };
+
+export function renderBuildingInfo(ctx, world, building) {
+  const { root } = ctx;
+  const resources = getResourceDefinitions();
+  const used = Math.floor(inventoryTotal(building.inventory) + building.reservedIncoming);
+  const meter = el("div", "capacity-meter");
+  meter.setAttribute("role", "meter");
+  meter.setAttribute("aria-valuemin", "0");
+  meter.setAttribute("aria-valuemax", String(building.capacity));
+  meter.setAttribute("aria-valuenow", String(used));
+  meter.setAttribute("aria-label", "庫存容量");
+  const fill = el("span", "capacity-fill");
+  fill.style.width = `${Math.min(100, (used / building.capacity) * 100)}%`;
+  meter.append(fill);
+  root.append(stat("storage", `${used} / ${building.capacity}`, "庫存"), meter);
+  root.append(stat("hammer", `Q ${building.quality.toFixed(2)}　HP ${Math.ceil(building.hp)} / ${building.maxHp}`, "品質與耐久"));
+
+  const entries = Object.entries(building.inventory).filter(([, amount]) => amount > 0.001);
+  if (entries.length) {
+    const list = el("div", "inventory-list");
+    for (const [resource, amount] of entries) {
+      const line = el("p", "inventory-line");
+      const name = resources[resource]?.label || resource;
+      line.title = name;
+      line.setAttribute("aria-label", name);
+      line.append(el("span", "swatch-dot"), el("span", "", name), el("strong", "", formatAmount(amount)));
+      list.append(line);
+    }
+    root.append(list);
+  }
+
+  renderUpgrade(ctx, building);
+  if (building.type === "hq") renderTraining(ctx, world, building);
+  renderExtraction(ctx, world, building);
+  renderBuildingRole(ctx, world, building);
+  if (building.recipes.length) renderFactory(ctx, building);
+}
+
+const stat = (iconName, text, title) => {
+  const row = el("p", "stat-line");
+  row.title = title;
+  row.append(icon(iconName, 16), el("span", "", text));
+  return row;
+};
+
+/** 升級：目前只顯示等級與品質；升級規則尚未實作，按鈕停用。 */
+function renderUpgrade(ctx, building) {
+  const row = el("div", "upgrade-row");
+  row.append(icon("upgrade", 18), el("span", "", `Lv ${building.level}`));
+  const button = el("button", "icon-button small", "");
+  button.type = "button";
+  button.disabled = true;
+  button.setAttribute("aria-label", "升級（尚未開放）");
+  button.title = "升級尚未開放";
+  button.append(icon("upgrade", 18));
+  row.append(button);
+  ctx.root.append(row);
+}
+
+function renderTraining(ctx, world, building) {
+  const { root, notify, onWorldChange, refresh } = ctx;
+  const row = el("div", "action-row");
+  const count = unitCount(world, "player");
+  if (building.training) {
+    row.append(icon("train", 18), el("span", "", `${Math.floor(building.training.progress)} / ${TRAIN_SECONDS}`));
+  } else {
+    const button = el("button", "icon-button small", "");
+    button.type = "button";
+    button.setAttribute("aria-label", "訓練步兵");
+    button.title = `訓練步兵（${Object.entries(TRAIN_COST).map(([r, n]) => `${getResourceDefinitions()[r].label} ${n}`).join("、")}）`;
+    button.append(icon("train", 18));
+    button.addEventListener("click", () => {
+      const result = trainUnit(ctx.getWorld(), "player");
+      if (!result.ok) notify(result.reason);
+      onWorldChange();
+      refresh(true);
+    });
+    row.append(button);
+  }
+  row.append(el("span", "muted-copy", `${count} / ${UNIT_CAP}`));
+  root.append(row);
+}
+
+function renderExtraction(ctx, world, building) {
+  const info = getExtractionInfo(world, building);
+  if (!info) return;
+  const resources = getResourceDefinitions();
+  const { root } = ctx;
+  root.append(stat("clock", `${info.perMinute.toFixed(1)} / 分　${resources[building.output]?.label || ""}`, "產能"));
+  root.append(stat("power", `${Math.round(info.satisfaction * 100)}%`, "電網滿足率"));
+  if (info.kind === "deposit") {
+    root.append(stat("node", info.node ? `${Math.floor(info.node.amount)}` : "—", "鄰近礦點剩餘"));
+  }
+}
+
+function renderBuildingRole(ctx, world, building) {
+  const { root, notify, onWorldChange, refresh } = ctx;
+  const definition = getBuildingDefinitions()[building.type];
+  const resources = getResourceDefinitions();
+  const extractor = definition.extractor;
+  if (extractor) {
+    const select = el("select", "field-control");
+    select.setAttribute("aria-label", "開採資源");
+    for (const [resource, rate] of Object.entries(extractor.outputs)) {
+      const option = el("option", "", `${resources[resource].label}（×${rate}）`);
+      option.value = resource;
+      option.selected = resource === building.output;
+      select.append(option);
+    }
+    select.addEventListener("change", () => {
+      const result = setBuildingOutput(ctx.getWorld(), building.id, select.value);
+      if (!result.ok) notify(result.reason);
+      onWorldChange();
+      refresh(true);
+    });
+    root.append(select);
+    if (extractor.inputs) root.append(stat("storage", Object.entries(extractor.inputs).map(([r, n]) => `${resources[r].label} ${n}`).join("、"), "每產出 1 單位消耗"));
+  }
+  if (definition.generator) {
+    const spec = generatorSpec(world, building.type, definition.generator);
+    const fuels = [resources[spec.fuel].label, spec.coolant ? resources.coolant.label : null].filter(Boolean).join("＋");
+    root.append(stat("power", `${Number(spec.output.toFixed(1))} · ${Math.round(building.load * 100)}% · ${fuels}`, "發電：額定 · 負載 · 燃料"));
+  } else if (definition.power) {
+    const power = Number((definition.power * powerFactor(world, building.type)).toFixed(1));
+    root.append(stat("power", `${power} · ${Math.round(world.powers[building.owner].satisfaction * 100)}%`, "用電 · 電網滿足率"));
+  }
+  if (definition.station || definition.weapons) renderWeapons(ctx, world, building);
+  if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));
+}
+
+function renderWeapons(ctx, world, building) {
+  const { root } = ctx;
+  if (building.type === "razorWire") {
+    root.append(stat("tile", `${WIRE.damage} / ${WIRE.interval}s`, "接觸傷害／間隔"));
+    return;
+  }
+  if (STATION_WEAPONS[building.type]) {
+    const weapons = weaponsFor(world, building);
+    const names = weapons.ammo.map(ammo => getResourceDefinitions()[ammo.resource].label).join(" › ");
+    root.append(stat("unit", `${weapons.cooldown}s${weapons.splash ? ` · 範圍 ${weapons.splash}` : ""}${weapons.unitsOnly ? " · 只影響單位" : ""}`, "射擊間隔"));
+    root.append(stat("storage", names, "彈藥優先序"));
+  }
+}
+
+function renderFactory(ctx, building) {
+  const { root, notify, onWorldChange, refresh } = ctx;
+  const recipes = getRecipeDefinitions();
+  const act = fn => () => { fn(); onWorldChange(); refresh(true); };
+  for (const job of building.jobs) {
+    const recipe = recipes[job.recipeId];
+    if (!recipe) continue;
+    const row = el("div", "job-row");
+    const info = el("div", "job-info");
+    info.append(el("strong", "", recipe.label));
+    info.append(el("small", "", `${job.allocation}% · ${JOB_STATES[job.state] || job.state} · ${Math.floor(job.progress / recipe.duration * 100)}%`));
+    const controls = el("div", "job-controls");
+    const minus = iconButton("minus", `降低${recipe.label}產能`, "tiny-button");
+    const plus = iconButton("plus", `提高${recipe.label}產能`, "tiny-button");
+    const remove = iconButton("close", `移除${recipe.label}`, "tiny-button danger");
+    minus.addEventListener("click", act(() => adjustProductionAllocation(ctx.getWorld(), building.id, job.recipeId, -10)));
+    plus.addEventListener("click", act(() => adjustProductionAllocation(ctx.getWorld(), building.id, job.recipeId, 10)));
+    remove.addEventListener("click", act(() => removeProductionJob(ctx.getWorld(), building.id, job.recipeId)));
+    controls.append(minus, plus, remove);
+    row.append(info, controls);
+    root.append(row);
+  }
+  const addable = building.recipes.map(id => recipes[id]).filter(recipe => !building.jobs.some(job => job.recipeId === recipe.id));
+  if (!addable.length) return;
+  const select = el("select", "field-control");
+  select.setAttribute("aria-label", "新增配方");
+  for (const recipe of addable) {
+    const option = el("option", "", recipe.label);
+    option.value = recipe.id;
+    select.append(option);
+  }
+  const add = iconButton("plus", "加入生產排程", "small");
+  add.addEventListener("click", () => {
+    const result = addProductionJob(ctx.getWorld(), building.id, select.value);
+    if (!result.ok) notify(result.reason);
+    onWorldChange();
+    refresh(true);
+  });
+  root.append(el("div", "action-row", ""), select, add);
+}
+
+function iconButton(iconName, label, className) {
+  const button = el("button", `icon-button ${className}`, "");
+  button.type = "button";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.append(icon(iconName, 16));
+  return button;
+}

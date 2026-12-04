@@ -5,6 +5,13 @@
 export const MAP_WIDTH = 48;
 export const MAP_HEIGHT = 32;
 
+/** 地形資訊（檢視器與移動成本共用）。moveCost 是每格移動的相對成本。 */
+export const TERRAIN_DEFINITIONS = {
+  plain: { label: "平原", icon: "plain", moveCost: 1, passable: true, description: "一般地形，單位移動速度正常。可建造。" },
+  rough: { label: "崎嶇地", icon: "rough", moveCost: 1.35, passable: true, description: "移動較慢，單位會傾向繞行。可建造。" },
+  water: { label: "水域", icon: "water", moveCost: Infinity, passable: false, description: "不可通行，也不能建造。" }
+};
+
 /** 地形由座標決定（純函式）；回傳 "plain" | "rough"（移動成本較高）| "water"（不可通行）。 */
 export function terrainAt(x, y) {
   const value = (x * 17 + y * 31 + x * y * 7) % 23;

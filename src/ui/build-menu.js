@@ -9,21 +9,18 @@ const costText = cost => Object.entries(cost).map(([resource, amount]) => `${RES
 
 /**
  * 建造選單：分類分頁（圖示）＋建築圖示格。數字鍵 1–9 選分類內第 N 項，Q／E 切換分類。
- * 名稱、成本與鎖定原因顯示在下方的說明列（滑過、聚焦或選取時）。
+ * 名稱、成本與鎖定原因以懸浮提示（title）顯示；畫面本身不顯示文字。
  */
 export function createBuildMenu({ root, onSelect }) {
   const categories = BUILDING_CATEGORIES
     .map(category => ({ ...category, types: BUILDING_ORDER.filter(type => BUILDING_DEFINITIONS[type].category === category.id) }))
     .filter(category => category.types.length);
   let active = 0;
-  let hovered = null;
-  let lastState = { inventory: {}, activeType: null, world: null };
+    let lastState = { inventory: {}, activeType: null, world: null };
   const tabs = el("div", "build-tabs");
   tabs.setAttribute("role", "tablist");
   const grid = el("div", "build-grid");
-  const detail = el("p", "build-detail");
-  detail.setAttribute("aria-live", "polite");
-  root.replaceChildren(tabs, grid, detail);
+  root.replaceChildren(tabs, grid);
 
   const tabButtons = categories.map((category, index) => {
     const button = el("button", "build-tab");
@@ -45,32 +42,16 @@ export function createBuildMenu({ root, onSelect }) {
       button.type = "button";
       button.dataset.build = type;
       button.setAttribute("aria-label", definition.label);
+      button.title = `${definition.label}　${costText(definition.cost)}${definition.power ? `　用電 ${definition.power}` : ""}`;
       button.setAttribute("aria-pressed", "false");
       button.append(buildingIcon(type), el("kbd", "key-badge", index < 9 ? String(index + 1) : ""));
       const lock = el("span", "lock-badge");
       lock.append(icon("lock", 12));
       button.append(lock);
       button.addEventListener("click", () => onSelect(type));
-      const show = () => { hovered = type; renderDetail(); };
-      const hide = () => { hovered = null; renderDetail(); };
-      button.addEventListener("pointerenter", show);
-      button.addEventListener("pointerleave", hide);
-      button.addEventListener("focus", show);
-      button.addEventListener("blur", hide);
       grid.append(button);
     });
     paint();
-  }
-
-  function renderDetail() {
-    const type = lastState.activeType || hovered;
-    if (!type) { detail.textContent = categories[active].label; detail.classList.remove("locked"); return; }
-    const definition = BUILDING_DEFINITIONS[type];
-    const locked = lastState.world && !isBuildingUnlocked(lastState.world, type);
-    detail.classList.toggle("locked", Boolean(locked));
-    detail.textContent = locked
-      ? `${definition.label}　${buildingLockReason(lastState.world, type)}`
-      : `${definition.label}　${costText(definition.cost)}${definition.power ? `　用電 ${definition.power}` : ""}`;
   }
 
   function paint() {
@@ -85,9 +66,11 @@ export function createBuildMenu({ root, onSelect }) {
       button.classList.toggle("active", type === lastState.activeType);
       button.classList.toggle("unaffordable", !affordable && !locked);
       button.classList.toggle("locked", locked);
+      button.title = locked
+        ? `${BUILDING_DEFINITIONS[type].label}：${buildingLockReason(lastState.world, type)}`
+        : `${BUILDING_DEFINITIONS[type].label}　${costText(BUILDING_DEFINITIONS[type].cost)}`;
       button.setAttribute("aria-pressed", String(type === lastState.activeType));
     }
-    renderDetail();
   }
 
   function setCategory(index) {
