@@ -14,7 +14,8 @@ permissions:
 
 concurrency:
   group: hanexo-pages-${{ github.ref }}
-  cancel-in-progress: true
+  # 只取消過時的 PR 檢查；main 上的部署不可被後續推送中途打斷。
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

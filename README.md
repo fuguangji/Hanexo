@@ -28,7 +28,8 @@ HANEXO 的核心循環是取得資源、建立工業與物流體系、發展科�
 - [x] Vite + 原生 JavaScript ES Modules。
 - [x] 個人模式本機模擬；不需要雲端伺服器。
 - [x] 無固定邊界的程序生成格網世界；以 32 × 32 格 Chunk 延遲生成地形與金屬礦點。
-- [x] 固定步長模擬、暫停、恢復及 1×／2×／4×速度。
+- [x] 固定步長模擬、暫停、恢復及 0.5×（減速）／1×／2×／4×速度；裝置跟不上時丟棄落後時間，不會越追越慢。
+- [x] 教學模式：12 個步驟涵蓋選取、移動、鏡頭、建造、科技、發電、物資調撥、訓練、暫停、加速、減速與戰鬥；步驟依世界狀態判定，不照順序做也不會卡關，並以橘色高亮對應按鈕。
 - [x] A* 四方向尋路及粗糙地形移動成本。
 - [x] 多單位選取、Shift 加選、框選及 Ctrl+A 全選。
 - [x] 群體移動、隊形目的地分配及格網單位碰撞避免。
@@ -75,6 +76,8 @@ HANEXO 的核心循環是取得資源、建立工業與物流體系、發展科�
 | 觸控雙指捏合 | 縮放地圖 |
 | 滑鼠滾輪 | 以游標位置為錨點縮放 |
 | 空白鍵 | 暫停／繼續（暫停中仍可選取、移動鏡頭與下令） |
+| V／Z／X／C | 速度 0.5×（減速）／1×／2×／4× |
+| [ ／ ] | 減速／加速一檔 |
 | WASD／方向鍵 | 移動鏡頭 |
 | + / − | 縮放地圖 |
 | H | 鏡頭回到總部 |
@@ -443,17 +446,19 @@ Hanexo/
 │   │   ├── renderer.js
 │   │   └── sprites.js
 │   ├── settings/graphics.js
+│   ├── data/
+│   │   ├── ai-plan.js
+│   │   ├── buildings.js
+│   │   └── map.js
 │   ├── simulation/
 │   │   ├── ai.js
+│   │   ├── clock.js
 │   │   ├── combat.js
 │   │   ├── economy.js
-│   ├── data/
-│   │   ├── buildings.js
-│   │   ├── map.js
-│   │   └── ai-plan.js
 │   │   ├── grid.js
 │   │   ├── pathfinding.js
 │   │   ├── tech.js
+│   │   ├── tutorial.js
 │   │   └── world.js
 │   └── ui/
 │       ├── build-menu.js
@@ -465,14 +470,17 @@ Hanexo/
 │       ├── icons.js
 │       ├── hotkeys.js
 │       ├── tech-panel.js
+│       ├── tutorial-panel.js
 │       └── settings-dialog.js
 ├── tests/
 │   ├── account.test.js
 │   ├── buildings.test.js
+│   ├── clock.test.js
 │   ├── combat.test.js
 │   ├── graphics.test.js
 │   ├── simulation.test.js
-│   └── tech.test.js
+│   ├── tech.test.js
+│   └── tutorial.test.js
 ├── index.html
 ├── main.css
 ├── package.json

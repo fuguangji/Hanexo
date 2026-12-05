@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#1c2220" />
   <meta name="description" content="HANEXO — 2D 即時戰略與工業模擬遊戲。" />
   <title>HANEXO — 工業即時戰略</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M0 0h32v23l-9 9H0z' fill='%23ee6a2c'/%3E%3Cpath d='M9 8v16M23 8v16M9 16h14' stroke='%231b1006' stroke-width='3.4' fill='none'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Noto+Sans+TC:wght@400;500;700&display=swap" />
@@ -29,9 +30,10 @@
         <h1>HANEXO</h1>
         <p class="hero-copy">鋼鐵、燃料、產線與補給。從一座前進基地，建立完整的工業戰區。</p>
         <div class="mode-grid">
-          <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
+          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・對戰敵方 AI</small></button>
+          <button type="button" class="mode-card is-on" data-mode="tutorial"><span class="led on" aria-hidden="true"></span><strong>教學模式</strong><small>一步步學會建造、發電與戰鬥</small></button>
           <button type="button" class="mode-card is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
-          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・可立即開始</small></button>
+          <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
         </div>
         <p class="home-footnote">訪客可直接遊玩；登入共用帳號後會連結身分。畫質可在右上角「畫質設定」調整。</p>
       </div>
@@ -45,6 +47,7 @@
           <span id="clock-state" class="clock-state sr-only" data-state="running" role="status">運行中</span><span class="clock-dot" aria-hidden="true"></span>
           <button id="pause-button" type="button" class="icon-button" aria-pressed="false" aria-label="暫停" title="暫停（空白）"><span data-icon="pause"></span></button>
           <div class="speed-group" role="group" aria-label="模擬速度">
+            <button type="button" class="icon-button speed-button" data-speed="0.5" aria-pressed="false" aria-label="0.5 倍速（減速）" title="0.5 倍速・減速（V）"><span data-icon="speedHalf"></span></button>
             <button type="button" class="icon-button speed-button active" data-speed="1" aria-pressed="true" aria-label="1 倍速" title="1 倍速（Z）"><span data-icon="speed1"></span></button>
             <button type="button" class="icon-button speed-button" data-speed="2" aria-pressed="false" aria-label="2 倍速" title="2 倍速（X）"><span data-icon="speed2"></span></button>
             <button type="button" class="icon-button speed-button" data-speed="4" aria-pressed="false" aria-label="4 倍速" title="4 倍速（C）"><span data-icon="speed4"></span></button>
@@ -55,7 +58,7 @@
       <div class="game-layout">
         <aside id="side-panel" class="side-panel" data-open="false" aria-label="控制面板">
           <button id="panel-toggle" type="button" class="drawer-handle" aria-expanded="false" aria-controls="panel-scroll" aria-label="控制面板" title="控制面板">
-            <span class="grip" aria-hidden="true"></span><span data-icon="hammer"></span>
+            <span class="grip" aria-hidden="true"></span><span data-icon="hammer"></span><span id="drawer-hint" class="drawer-hint" aria-live="polite"></span>
           </button>
           <div id="panel-scroll" class="panel-scroll">
             <section class="panel-block stats-block" aria-label="戰場概況">
@@ -81,14 +84,15 @@
               <button id="view-fit" type="button" class="map-tool" aria-label="顯示整張地圖" title="顯示整張地圖（F）"><span data-icon="fit"></span></button>
               <button id="view-hq" type="button" class="map-tool" aria-label="回到總部" title="回到總部（H）"><span data-icon="hq"></span></button>
             </div>
-            <div class="map-readout"><span id="zoom-value">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
+            <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
+            <div id="pause-badge" class="pause-badge" role="status" hidden><span class="led" aria-hidden="true"></span>已暫停</div>
+            <section id="tutorial-card" class="tutorial-card plate" aria-label="教學" aria-live="polite" hidden></section>
             <section id="info-card" class="info-card plate" hidden aria-live="polite">
               <header class="info-head"><span class="info-title" id="info-title"></span><button type="button" class="icon-button small" data-close-card aria-label="關閉" title="關閉（Esc）"><span data-icon="close"></span></button></header>
               <div id="inspector" class="info-body"></div>
               <div id="transfer-section" class="transfer-row" hidden><div id="transfer-form" class="transfer-form"></div></div>
             </section>
           </div>
-          <div id="game-message" class="game-message" aria-live="polite"></div>
         </div>
       </div>
     </section>

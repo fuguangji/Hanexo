@@ -5,9 +5,12 @@
  */
 export const HOTKEYS = [
   { id: "pause", group: "時間", label: "暫停／繼續", codes: ["Space"], show: "空白" },
+  { id: "speedHalf", group: "時間", label: "0.5× 速度（減速）", codes: ["KeyV"], show: "V" },
   { id: "speed1", group: "時間", label: "1× 速度", codes: ["KeyZ"], show: "Z" },
   { id: "speed2", group: "時間", label: "2× 速度", codes: ["KeyX"], show: "X" },
   { id: "speed4", group: "時間", label: "4× 速度", codes: ["KeyC"], show: "C" },
+  { id: "speedDown", group: "時間", label: "減速一檔", keys: ["["], show: "[" },
+  { id: "speedUp", group: "時間", label: "加速一檔", keys: ["]"], show: "]" },
 
   { id: "move", group: "地圖", label: "移動模式", codes: ["KeyM"], show: "M" },
   { id: "fit", group: "地圖", label: "顯示整張地圖", codes: ["KeyF"], show: "F" },

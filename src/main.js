@@ -8,18 +8,19 @@ import { createInspector } from "./ui/inspector.js";
 import { createTechPanel } from "./ui/tech-panel.js";
 import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
-import { getNodeInfo } from "./simulation/world.js";
 import { trainUnit } from "./simulation/combat.js";
+import { FIXED_STEP_MS, advanceClock, formatSpeed, stepSpeed } from "./simulation/clock.js";
+import { createTutorial, reportTutorialEvent } from "./simulation/tutorial.js";
+import { createTutorialPanel } from "./ui/tutorial-panel.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
 import { el, formatAmount, formatTime } from "./ui/dom.js";
 import { icon } from "./ui/icons.js";
-import { HOTKEYS, PAN_KEYS, hotkeyTitle, matchHotkey, slotFromEvent } from "./ui/hotkeys.js";
+import { HOTKEYS, PAN_KEYS, matchHotkey, slotFromEvent } from "./ui/hotkeys.js";
 import { buildAccountUrl, connectAccount, describeAccount } from "./account/account.js";
 import {
   LEVELS, PRESETS, loadSettings, saveSettings, detectLevel, effectiveQuality, pixelRatioFor, createQualityGovernor
 } from "./settings/graphics.js";
 
-const FIXED_STEP_MS = 100;
 const HUD_INTERVAL_MS = 400;
 const IDLE_REDRAW_MS = 500;
 
@@ -27,7 +28,8 @@ const $ = selector => document.querySelector(selector);
 const canvas = $("#game-canvas");
 const homeScreen = $("#home-screen");
 const gameScreen = $("#game-screen");
-const message = $("#game-message");
+const pauseBadge = $("#pause-badge");
+const drawerHint = $("#drawer-hint");
 const notice = $("#notice");
 // 把標記為 data-icon 的占位元素換成 SVG 圖示。
 document.querySelectorAll("[data-icon]").forEach(holder => holder.replaceWith(icon(holder.dataset.icon, 20)));
@@ -49,6 +51,7 @@ let buildMode = null;
 let moveMode = false;
 let hover = null;
 let session = 0;
+let tutorialMode = false;
 let lastFrame = 0;
 let lastDraw = 0;
 let accumulator = 0;
@@ -113,8 +116,6 @@ function showNotice(text) {
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => notice.classList.remove("visible"), 2800);
 }
-/** 操作回饋文字已改由圖示與懸浮卡片表達；這裡保留呼叫點但不顯示文字。 */
-function say() {}
 
 // ---------- 建造選單 ----------
 const buildMenu = createBuildMenu({ root: $("#build-menu"), onSelect: type => setBuildMode(type) });
@@ -131,6 +132,13 @@ const inspector = createInspector({
   onWorldChange: () => updateHud(true),
   onClose: () => clearSelection()
 });
+
+const tutorialPanel = createTutorialPanel({
+  root: $("#tutorial-card"),
+  getWorld: () => world,
+  onExit: () => returnHome()
+});
+const tutorialEvent = event => { if (tutorialMode && reportTutorialEvent(world, event)) tutorialPanel.refresh(); };
 
 const techPanel = createTechPanel({
   root: $("#tech-root"),
@@ -162,10 +170,12 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startPersonalGame() {
+function startGame({ tutorial = false } = {}) {
   session += 1;
   const id = session;
-  world = createWorld({ enemyAI: true });
+  tutorialMode = tutorial;
+  world = createWorld({ enemyAI: !tutorial });
+  if (tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
   paused = false; speed = 1; buildMode = null; moveMode = false; hover = null;
@@ -179,7 +189,7 @@ function startPersonalGame() {
       onBoxSelect: (rect, additive) => handleBoxSelect(rect, additive),
       onCommand: (x, y) => handleCommand(x, y),
       onHover: (x, y) => handleHover(x, y),
-      onViewChange: updateZoomReadout
+      onViewChange: onUserView
     }
   });
   homeScreen.hidden = true;
@@ -192,7 +202,7 @@ function startPersonalGame() {
   updateControls();
   updateHud(true);
   inspector.refresh(true);
-  say("點擊單位或建築查看資訊；右鍵（觸控：長按）對已選單位下移動命令。按 ? 查看快捷鍵。");
+  tutorialPanel.refresh(true);
   requestAnimationFrame(timestamp => frame(timestamp, session));
 }
 
@@ -209,7 +219,8 @@ function returnHome() {
   session += 1;
   input?.dispose();
   input = null;
-  world = null; renderer = null; buildMode = null; moveMode = false;
+  world = null; renderer = null; buildMode = null; moveMode = false; tutorialMode = false;
+  tutorialPanel.hide();
   gameScreen.hidden = true;
   homeScreen.hidden = false;
   document.body.classList.remove("in-game");
@@ -227,11 +238,10 @@ function frame(timestamp, id) {
   lastFrame = timestamp;
 
   if (!paused) {
-    accumulator += delta * speed;
-    while (accumulator >= FIXED_STEP_MS) {
-      advanceWorld(world, FIXED_STEP_MS / 1000);
-      accumulator -= FIXED_STEP_MS;
-    }
+    // 落後太多時（切分頁、低階裝置）丟棄多餘時間，避免越追越慢。
+    const tick = advanceClock(accumulator, delta, speed);
+    accumulator = tick.accumulator;
+    for (let i = 0; i < tick.steps; i++) advanceWorld(world, FIXED_STEP_MS / 1000);
   }
 
   const frameBudget = quality.fpsCap ? 1000 / quality.fpsCap - 1 : 0;
@@ -257,12 +267,13 @@ function frame(timestamp, id) {
     hudAccumulator = 0;
     updateHud();
     inspector.refresh();
+    if (tutorialMode) tutorialPanel.refresh();
   }
   if (world.winner && !paused) {
     paused = true;
     updateControls();
-    if (world.winner === "player") { say("任務完成：敵方總指揮部已被攻陷。", true); showNotice("任務完成！"); }
-    else { say("任務失敗：我方總部已被摧毀。"); showNotice("任務失敗"); }
+    if (world.winner === "player") showNotice("任務完成！");
+    else showNotice("任務失敗");
   }
   requestAnimationFrame(next => frame(next, id));
 }
@@ -272,22 +283,16 @@ function handleTap(clientX, clientY, additive) {
   if (buildMode) return placeBuilding(clientX, clientY);
   const cell = renderer.screenToCell(clientX, clientY);
   const selected = selectAt(world, cell.x, cell.y, additive);
-  say(selected?.type === "unit" ? `已選取 ${selected.entity.name}。`
-    : selected?.type === "building" ? `已選取 ${selected.entity.label}。`
-    : selected?.type === "node" ? `已選取${getResourceNodeLabel(selected.entity)}。` : "已取消選取。");
   renderer.invalidate();
   inspector.refresh(true);
-}
-
-function getResourceNodeLabel(node) {
-  return node.type === "commonMetal" ? "普通金屬礦" : "稀有金屬礦";
+  syncTutorial();
 }
 
 function handleBoxSelect(rect, additive) {
-  const count = selectUnitsInRect(world, renderer.screenRectToCellBounds(rect), additive);
-  say(count ? `已框選 ${count} 支單位。` : "框選範圍內沒有我方單位。");
+  selectUnitsInRect(world, renderer.screenRectToCellBounds(rect), additive);
   renderer.invalidate();
   inspector.refresh(true);
+  syncTutorial();
 }
 
 function handleCommand(clientX, clientY) {
@@ -295,9 +300,9 @@ function handleCommand(clientX, clientY) {
   if (buildMode) { placeBuilding(clientX, clientY); return; }
   if (!world.selectedUnitIds.length) { showNotice("請先選取單位。"); return; }
   const cell = renderer.screenToCell(clientX, clientY);
-  const ok = issueMove(world, world.selectedUnitIds, cell.x, cell.y);
-  say(ok ? `已向 ${world.selectedUnitIds.length} 支單位下達移動命令。` : "無法抵達該位置。");
+  if (!issueMove(world, world.selectedUnitIds, cell.x, cell.y)) showNotice("無法抵達該位置。");
   renderer.invalidate();
+  syncTutorial();
 }
 
 function handleHover(clientX, clientY) {
@@ -311,11 +316,11 @@ function placeBuilding(clientX, clientY) {
   const cell = renderer.screenToCell(clientX, clientY);
   const result = buildAt(world, buildMode, cell.x, cell.y);
   if (!result.ok) { showNotice(result.reason); return; }
-  say(`${result.building.label} 已建造。`);
   setBuildMode(null);
   renderer.invalidate();
   updateHud(true);
   inspector.refresh(true);
+  syncTutorial();
 }
 
 function updateBuildPreview() {
@@ -326,12 +331,11 @@ function updateBuildPreview() {
 
 function setBuildMode(type) {
   if (world && type && !isBuildingUnlocked(world, type)) {
-    say(`${getBuildingDefinitions()[type].label}：${buildingLockReason(world, type)}。`);
     showNotice(buildingLockReason(world, type));
     return;
   }
   buildMode = buildMode === type ? null : type;
-  if (buildMode) { moveMode = false; closeDrawerOnMobile(); say(`建造模式：${getBuildingDefinitions()[buildMode].label}。點擊地圖空地放置。`); }
+  if (buildMode) { moveMode = false; closeDrawerOnMobile(); }
   updateControls();
   updateBuildPreview();
 }
@@ -344,6 +348,8 @@ function updateControls() {
   pauseButton.title = paused ? "繼續（空白）" : "暫停（空白）";
   clockState.textContent = paused ? "已暫停" : "運行中";
   clockState.dataset.state = paused ? "paused" : "running";
+  pauseBadge.hidden = !paused || Boolean(world?.winner);
+  $("#speed-value").textContent = formatSpeed(speed);
   document.querySelectorAll("[data-speed]").forEach(button => {
     const active = Number(button.dataset.speed) === speed;
     button.classList.toggle("active", active);
@@ -360,6 +366,12 @@ function updateControls() {
 function updateZoomReadout() {
   if (renderer) $("#zoom-value").textContent = `${Math.round(renderer.getZoom() * 100)}%`;
 }
+/** 使用者主動操作鏡頭（拖曳、滾輪、按鈕、快捷鍵）；程式內部的視角校正不走這裡。 */
+function onUserView() {
+  updateZoomReadout();
+  tutorialEvent("camera");
+}
+function syncTutorial() { if (tutorialMode) tutorialPanel.refresh(); }
 
 function updateHud(force = false) {
   if (!world) return;
@@ -369,6 +381,7 @@ function updateHud(force = false) {
   $("#territory-value").textContent = String(stats.capturedCells);
   $("#strip-time").textContent = formatTime(stats.elapsedSeconds);
   updateZoomReadout();
+  drawerHint.textContent = selectionSummary();
 
   const entries = Object.entries(stats.hqInventory).filter(([, amount]) => amount > 0.001);
   const { capacity, demand, satisfaction } = stats.power;
@@ -397,6 +410,13 @@ function updateHud(force = false) {
 
 }
 
+/** 收起面板時顯示在抽屜把手上的選取摘要，讓手機玩家不必展開也知道選了什麼。 */
+function selectionSummary() {
+  if (world.selectedUnitIds.length) return `已選 ${world.selectedUnitIds.length}`;
+  const building = world.structures.find(item => item.id === world.selectedBuildingId);
+  return building ? building.label : "";
+}
+
 // ---------- 行動版抽屜 ----------
 const isMobileLayout = () => matchMedia("(max-width: 900px)").matches;
 function setDrawer(open) {
@@ -411,7 +431,8 @@ panelToggle.addEventListener("click", () => setDrawer(sidePanel.dataset.open !==
 
 // ---------- 事件綁定 ----------
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.mode === "personal") startPersonalGame();
+  if (button.dataset.mode === "personal") startGame();
+  else if (button.dataset.mode === "tutorial") startGame({ tutorial: true });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
@@ -425,38 +446,49 @@ moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;
   if (moveMode) buildMode = null;
   updateControls(); updateBuildPreview();
-  say(moveMode ? "移動模式：點擊地圖，已選取的單位會前往該處。" : "已回到選取模式。");
 });
-$("#zoom-in").addEventListener("click", () => { renderer?.zoomCenter(1.25); updateZoomReadout(); });
-$("#zoom-out").addEventListener("click", () => { renderer?.zoomCenter(0.8); updateZoomReadout(); });
-$("#view-fit").addEventListener("click", () => { if (renderer) { renderer.fitToView(world); updateZoomReadout(); } });
-$("#view-hq").addEventListener("click", () => { const hq = getHQ(world); if (hq) renderer.centerOn(hq.x + 0.5, hq.y + 0.5); });
+$("#zoom-in").addEventListener("click", () => { renderer?.zoomCenter(1.25); onUserView(); });
+$("#zoom-out").addEventListener("click", () => { renderer?.zoomCenter(0.8); onUserView(); });
+$("#view-fit").addEventListener("click", () => { if (renderer) { renderer.fitToView(world); onUserView(); } });
+$("#view-hq").addEventListener("click", () => { const hq = getHQ(world); if (hq) { renderer.centerOn(hq.x + 0.5, hq.y + 0.5); onUserView(); } });
 
 function anyDialogOpen() { return Boolean(document.querySelector("dialog[open]")); }
 
-function togglePause() { paused = !paused; updateControls(); }
-function setSpeed(value) { speed = value; updateControls(); }
+function togglePause() {
+  paused = !paused;
+  updateControls();
+  if (paused) tutorialEvent("paused");
+}
+function setSpeed(value) {
+  speed = value;
+  updateControls();
+  if (value > 1) tutorialEvent("fast");
+  if (value < 1) tutorialEvent("slow");
+}
 function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null; renderer.invalidate(); inspector.refresh(true); }
 
 const ACTIONS = {
   pause: togglePause,
+  speedHalf: () => setSpeed(0.5),
   speed1: () => setSpeed(1),
   speed2: () => setSpeed(2),
   speed4: () => setSpeed(4),
+  speedDown: () => setSpeed(stepSpeed(speed, -1)),
+  speedUp: () => setSpeed(stepSpeed(speed, 1)),
   move: () => moveModeButton.click(),
   fit: () => $("#view-fit").click(),
   home: () => $("#view-hq").click(),
-  zoomIn: () => { renderer.zoomCenter(1.15); updateZoomReadout(); },
-  zoomOut: () => { renderer.zoomCenter(0.87); updateZoomReadout(); },
+  zoomIn: () => { renderer.zoomCenter(1.15); onUserView(); },
+  zoomOut: () => { renderer.zoomCenter(0.87); onUserView(); },
   selectAll: () => {
     world.selectedUnitIds = world.units.filter(unit => unit.owner === "player").map(unit => unit.id);
     world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null;
-    renderer.invalidate(); inspector.refresh(true);
+    renderer.invalidate(); inspector.refresh(true); syncTutorial();
   },
   cancel: () => { if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
   categoryPrev: () => buildMenu.cycleCategory(-1),
   categoryNext: () => buildMenu.cycleCategory(1),
-  train: () => { const result = trainUnit(world, "player"); if (!result.ok) showNotice(result.reason); else say("已開始訓練步兵小隊。"); updateHud(true); inspector.refresh(true); },
+  train: () => { const result = trainUnit(world, "player"); if (!result.ok) showNotice(result.reason); updateHud(true); inspector.refresh(true); syncTutorial(); },
   tech: () => openDialog(techDialog),
   settings: () => settingsDialog.open(),
   help: () => openDialog(helpDialog)
@@ -468,14 +500,14 @@ window.addEventListener("keydown", event => {
   const slot = slotFromEvent(event);
   if (slot && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
-    const type = buildMenu.selectSlot(slot);
-    if (type) say(`建造模式：${getBuildingDefinitions()[type]?.label ?? type}（點擊地圖放置）。`);
+    buildMenu.selectSlot(slot);
     return;
   }
   if (PAN_KEYS[event.code] && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
     const [dx, dy] = PAN_KEYS[event.code];
     renderer.panBy(dx * 56, dy * 56);
+    onUserView();
     return;
   }
   const hotkey = matchHotkey(event);
