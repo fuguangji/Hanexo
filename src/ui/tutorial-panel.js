@@ -11,9 +11,19 @@ const GLOW_CLASS = "tutorial-glow";
 export function createTutorialPanel({ root, getWorld, onExit, onSkip }) {
   let shownIndex = -2;
   let glowing = null;
+  let collapsed = false;
+
+  // 目標可以是以逗號分隔的多個選擇器（桌面與手機各有不同按鈕）；取第一個「真的看得到」的。
+  function findVisible(selector) {
+    for (const candidate of document.querySelectorAll(selector)) {
+      const rect = candidate.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 && rect.top < innerHeight && rect.left < innerWidth) return candidate;
+    }
+    return null;
+  }
 
   function setGlow(selector) {
-    const next = selector ? document.querySelector(selector) : null;
+    const next = selector ? findVisible(selector) : null;
     if (next === glowing) return;
     glowing?.classList.remove(GLOW_CLASS);
     glowing = next;
@@ -26,6 +36,7 @@ export function createTutorialPanel({ root, getWorld, onExit, onSkip }) {
     const counter = el("span", "lcd tutorial-counter", `${Math.min(view.index + 1, view.total)}/${view.total}`);
     counter.setAttribute("aria-label", `教學進度 ${Math.min(view.index + 1, view.total)} / ${view.total}`);
     head.append(counter);
+    head.append(button(collapsed ? "chevronDown" : "chevronUp", collapsed ? "展開教學" : "收合教學", () => { collapsed = !collapsed; refresh(true); }));
 
     const meter = el("div", "tutorial-meter");
     meter.setAttribute("role", "progressbar");
@@ -41,6 +52,7 @@ export function createTutorialPanel({ root, getWorld, onExit, onSkip }) {
     const actions = el("div", "tutorial-actions");
     if (!view.finished) actions.append(button("skip", "略過這一步", () => { skipTutorialStep(getWorld()); onSkip?.(); refresh(true); }));
     actions.append(button(view.finished ? "back" : "close", view.finished ? "回主選單" : "離開教學", () => onExit()));
+    root.classList.toggle("collapsed", collapsed);
     root.replaceChildren(head, meter, body, actions);
   }
 

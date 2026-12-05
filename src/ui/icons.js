@@ -29,6 +29,11 @@ const ICONS = {
   minus: "M6 12h12",
   plus: "M12 6v12M6 12h12",
   lock: "M7 11V8a5 5 0 0110 0v3M6 11h12v9H6z",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  chevronLeft: "M15 6l-6 6 6 6",
+  chevronRight: "M9 6l6 6-6 6",
+  chevronUp: "M6 15l6-6 6 6",
+  chevronDown: "M6 9l6 6 6-6",
   // 建造分類
   extraction: "M4 20l9-9M13 11l-3-5 5-2 4 4-2 5-4-2M6 18l-2 2",
   energy: "M13 3L5 14h6l-1 7 8-11h-6z",

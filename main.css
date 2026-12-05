@@ -104,19 +104,7 @@ button { cursor: pointer; }
 .mode-card.is-off { opacity: .78; }
 .home-footnote { margin: 26px 0 0; color: var(--muted); font-size: .8rem; }
 
-/* ---------- 遊戲畫面（桌面：單頁全高，不捲動頁面） ---------- */
-.game-screen { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px clamp(8px, 2vw, 24px) 10px; height: calc(100dvh - var(--topbar-h)); max-width: 1680px; width: 100%; margin: 0 auto; }
-.game-toolbar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; flex: none; }
-.time-controls { display: flex; align-items: center; gap: 8px; z-index: 2; }
-.speed-group { display: flex; gap: 4px; }
-.clock-state { min-width: 3.6em; color: var(--ok); font-size: .78rem; }
-.clock-state[data-state="paused"] { color: var(--warn); }
-.game-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 330px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 10px; }
-
-.side-panel { min-height: 0; display: flex; flex-direction: column; background: linear-gradient(180deg, #2c3330, #20262a); border: 1px solid var(--edge); box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.35); }
-.drawer-handle { display: none; }
-.panel-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px; display: flex; flex-direction: column; gap: 6px; scrollbar-color: #5d6862 #20262a; scrollbar-width: thin; }
-.muted-copy { margin: 6px 0; color: var(--muted); font-size: .78rem; line-height: 1.65; }
+/* 遊戲畫面版面見檔案最後「第五輪」。 */
 kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: center; font: 700 .72rem var(--display); letter-spacing: .04em; color: #f4d28c; background: linear-gradient(180deg, #424c47, #2a3330); border: 1px solid var(--edge); border-radius: 2px; box-shadow: 0 2px 0 #0b0e0d; }
 
 .power-chip .led { width: 8px; height: 8px; }
@@ -148,19 +136,9 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 
 /* ---------- 地圖 ---------- */
 .map-frame { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 10px; gap: 8px; }
-.resource-strip { position: relative; z-index: 2; flex: none; display: flex; gap: 6px; padding: 6px 4px 6px 12px; min-height: 40px; align-items: center; overflow-x: auto; scrollbar-width: none; background: var(--lcd-bg); border: 1px solid #000; box-shadow: inset 0 2px 5px rgba(0,0,0,.8); }
-.resource-strip::-webkit-scrollbar { display: none; }
 .resource-chip { display: inline-flex; align-items: center; gap: 6px; flex: none; padding: 2px 10px 2px 6px; font-size: .74rem; color: #b6c4ba; border-right: 1px solid #1f2a24; }
 .resource-chip .swatch { width: 8px; height: 8px; border-radius: 1px; }
 .resource-chip strong { font: 800 1.05rem var(--display); color: var(--ok); font-variant-numeric: tabular-nums; text-shadow: 0 0 6px rgba(143,227,160,.45); }
-.map-stage { position: relative; flex: 1; min-height: 0; border: 2px solid #0b0e0d; box-shadow: inset 0 0 28px rgba(0,0,0,.6), 0 0 0 1px #566059; }
-#game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #101614; cursor: crosshair; touch-action: none; outline-offset: -3px; user-select: none; -webkit-user-select: none; }
-#game-canvas.building-cursor { cursor: copy; }
-#game-canvas.move-cursor { cursor: pointer; }
-.map-tools { position: absolute; z-index: 3; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 5px; }
-.map-tool { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 1.05rem; font-weight: 700; background: linear-gradient(180deg, rgba(70,80,75,.94), rgba(40,48,45,.94)); border: 1px solid var(--edge); border-radius: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 #0b0e0d; }
-.map-tool[aria-pressed="true"] { color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); }
-.map-readout { position: absolute; z-index: 3; left: 10px; bottom: 10px; display: flex; gap: 10px; padding: 3px 8px; font: 800 .8rem var(--display); letter-spacing: .08em; color: var(--ok); background: rgba(11,16,14,.82); border: 1px solid #000; pointer-events: none; }
 .notice { position: fixed; z-index: 30; left: 50%; bottom: calc(22px + var(--safe-b)); max-width: min(92vw, 520px); transform: translate(-50%, 12px); opacity: 0; padding: 11px 18px; font-size: .84rem; text-align: center; pointer-events: none; transition: opacity .2s, transform .2s; color: #f5ecd8; background: linear-gradient(180deg, #4a4034, #2a2723); border: 1px solid var(--signal-dim); border-left: 4px solid var(--signal); box-shadow: 0 10px 28px rgba(0,0,0,.6); }
 .notice.visible { opacity: 1; transform: translate(-50%, 0); }
 
@@ -188,47 +166,6 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 .live-readout { margin: 0; padding: 8px 10px; font: 700 .85rem var(--display); letter-spacing: .06em; color: var(--ok); background: var(--lcd-bg); border: 1px solid #000; box-shadow: inset 0 2px 5px rgba(0,0,0,.8); }
 .dialog-foot { position: relative; z-index: 2; display: flex; justify-content: space-between; gap: 8px; padding: 12px 18px calc(12px + var(--safe-b)); border-top: 1px solid var(--edge); background: rgba(0,0,0,.18); }
 
-/* ---------- 平板與手機：全版地圖 + 底部抽屜 ---------- */
-@media (max-width: 900px) {
-  .game-screen { padding: 8px 8px 0; gap: 8px; }
-  .game-layout { grid-template-columns: minmax(0, 1fr); position: relative; }
-  .game-toolbar { flex-wrap: wrap; gap: 8px; padding: 8px 10px; }
-  .time-controls { flex-wrap: wrap; justify-content: flex-end; }
-  .side-panel {
-    position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; max-height: 72dvh; border-left: 0; border-right: 0;
-    transform: translateY(calc(100% - 52px - var(--safe-b))); transition: transform .22s ease; padding-bottom: var(--safe-b);
-    box-shadow: 0 -10px 30px rgba(0,0,0,.55);
-  }
-  .side-panel[data-open="true"] { transform: none; }
-  .drawer-handle { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 0 14px; flex: none; text-align: left; font-weight: 700; background: linear-gradient(180deg, #424c47, #2c3430); border: 0; border-bottom: 1px solid var(--edge); box-shadow: inset 0 1px 0 rgba(255,255,255,.1); }
-  .grip { width: 36px; height: 5px; background: var(--line); border-radius: 3px; }
-  .drawer-hint { margin-left: auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; font-weight: 400; color: var(--ok); }
-  .map-frame { padding: 6px; margin-bottom: calc(52px + var(--safe-b)); }
-  .map-tools { top: 8px; right: 8px; }
-}
-@media (max-width: 640px) {
-  .topbar { padding: 0 10px; }
-  .led-tag, .brand-name { display: none; }
-  .account-button { max-width: 9em; }
-  .mode-card { min-height: 78px; }
-  .nameplate { padding: 34px 20px; }
-  .game-toolbar { flex-wrap: nowrap; gap: 6px; padding: 6px 8px; }
-  .game-toolbar .time-controls { width: auto; margin-left: auto; gap: 6px; flex-wrap: nowrap; }
-  .game-toolbar .small-button { min-height: 40px; padding: 6px 9px; }
-  .speed-group { gap: 3px; }
-  .lcd { min-width: 0; padding: 1px 6px; }
-  .preset-group { grid-template-columns: repeat(3, 1fr); }
-}
-@media (max-height: 520px) and (orientation: landscape) {
-  :root { --topbar-h: 38px; }
-  .topbar::after { display: none; }
-  .game-screen { padding-top: 6px; gap: 4px; }
-  .game-toolbar { padding: 3px 8px; }
-  .game-toolbar .small-button { min-height: 34px; }
-  .resource-strip { min-height: 32px; padding-block: 2px; }
-  .map-frame { padding: 4px; gap: 4px; }
-  .map-tools { flex-direction: row; }
-}
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
@@ -256,14 +193,10 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 .icon-button:hover { border-color: #6a766f; }
 .icon-button[aria-pressed="true"], .icon-button.active { color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); border-bottom-color: #7a3210; }
 .icon-button:disabled { opacity: .45; cursor: not-allowed; }
-.game-toolbar .time-controls { gap: 6px; }
-.speed-group { display: inline-flex; gap: 4px; }
-.speed-group .icon-button { width: 36px; height: 36px; }
 .topbar-tools .icon-button { width: 38px; height: 38px; }
 
-.map-tool { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; }
 
-.panel-block { padding: 12px; border-bottom: 1px solid var(--edge); }
+.panel-block { padding: 10px 12px 12px; }
 
 .build-menu { display: grid; gap: 8px; }
 .build-tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
@@ -293,8 +226,6 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 
 /* ---------- 第三輪：純圖示介面與懸浮資訊卡 ---------- */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
-.clock-dot { width: 9px; height: 9px; border-radius: 50%; background: #6fcf7f; box-shadow: 0 0 8px rgba(111,207,127,.7); align-self: center; }
-.clock-state[data-state="paused"] + .clock-dot { background: #e0b867; box-shadow: none; }
 body.in-game .led-tag { display: none; }
 body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 
@@ -307,9 +238,7 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 .stat-cell { display: grid; gap: 3px; justify-items: center; min-width: 0; color: var(--muted); }
 .stat-cell .lcd { min-width: 0; padding: 1px 4px; font-size: .95rem; }
 
-.drawer-handle [data-icon] { display: inline-flex; }
 
-.map-frame { position: relative; }
 .info-card {
   position: absolute; z-index: 5; left: 10px; bottom: 10px; width: min(340px, calc(100% - 80px)); max-height: 62%;
   display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; overflow: hidden;
@@ -336,11 +265,6 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 .transfer-form .field-control { min-width: 0; }
 .transfer-form input.field-control { width: 100%; }
 .status-line { margin: 0; }
-@media (max-width: 900px) {
-  .info-card { left: 8px; right: 8px; bottom: 8px; width: auto; max-height: 56%; }
-  .transfer-form { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) 56px auto; }
-  .transfer-form > .icon { display: none; }
-}
 
 /* ---------- 第四輪：暫停標示、教學模式 ---------- */
 .map-readout span:first-child { color: var(--signal); }
@@ -369,7 +293,152 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 .tutorial-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .tutorial-glow { position: relative; z-index: 7; outline: 2px solid var(--signal); outline-offset: 3px; animation: glow 1.4s ease-in-out infinite; }
 @keyframes glow { 50% { outline-color: transparent; box-shadow: 0 0 14px 2px rgba(238,106,44,.7); } }
+
+/* ======================================================================
+   第五輪：遊戲畫面版面重做
+   桌面：指令列（HUD）＋可收合左側建造面板＋滿版地圖
+   手機：指令列＋資源列＋滿版地圖＋底部操作列（圖示＋文字）＋可收合底部建造面板
+   ====================================================================== */
+:root { --dock-h: 60px; --hud-h: 56px; }
+
+.btn-label { font-size: .78rem; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.icon-button.labeled { width: auto; min-width: 40px; padding: 0 12px 0 10px; gap: 6px; }
+.icon-button.labeled .btn-label { color: inherit; }
+
+/* ---------- 指令列 ---------- */
+.game-screen { flex: none; display: flex; flex-direction: column; gap: 8px; width: 100%; max-width: 1760px; margin: 0 auto; height: calc(100dvh - var(--topbar-h)); padding: 10px clamp(8px, 1.6vw, 24px) 10px; }
+.hud { flex: none; display: flex; align-items: center; gap: 10px; min-height: var(--hud-h); padding: 6px 12px; }
+.time-controls { display: flex; align-items: center; gap: 6px; flex: none; }
+.speed-group { display: inline-flex; gap: 4px; padding-left: 6px; margin-left: 2px; border-left: 1px solid var(--edge); }
+.speed-group .icon-button { width: 38px; height: 38px; }
+.speed-cycle { display: none; min-width: 56px; height: 44px; padding: 0 10px; font: 800 1.05rem var(--display); letter-spacing: .06em; color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); border: 1px solid var(--edge); border-bottom: 3px solid #7a3210; border-radius: 2px; }
+.clock-state { min-width: 3.6em; color: var(--ok); font-size: .78rem; }
+.resource-strip { position: relative; z-index: 2; flex: 1; min-width: 0; display: flex; gap: 4px; align-items: center; min-height: 40px; padding: 2px 4px 2px 10px; overflow-x: auto; scrollbar-width: none; background: var(--lcd-bg); border: 1px solid #000; box-shadow: inset 0 2px 5px rgba(0,0,0,.8); }
+.resource-strip::-webkit-scrollbar { display: none; }
+
+/* ---------- 主體：左側面板＋地圖 ---------- */
+.game-layout { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px; }
+.game-layout[data-panel="closed"] { grid-template-columns: minmax(0, 1fr); }
+.game-layout[data-panel="closed"] .side-panel { display: none; }
+.side-panel { min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+.panel-head { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; border-bottom: 1px solid var(--edge); background: rgba(0,0,0,.18); }
+.panel-title { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: .95rem; color: #e0b867; }
+.drawer-hint { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .76rem; color: var(--ok); }
+.panel-head .icon-button { flex: none; }
+.panel-scroll { position: relative; z-index: 2; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; scrollbar-color: #5d6862 #20262a; scrollbar-width: thin; }
+.panel-open { display: inline-flex; }
+.panel-open[aria-expanded="true"] { color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); border-bottom-color: #7a3210; }
+
+.map-frame { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 6px; }
+.map-stage { position: relative; flex: 1; min-height: 0; border: 2px solid #0b0e0d; box-shadow: inset 0 0 28px rgba(0,0,0,.6), 0 0 0 1px #566059; }
+#game-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; background: #101614; cursor: crosshair; touch-action: none; outline-offset: -3px; user-select: none; -webkit-user-select: none; }
+#game-canvas.building-cursor { cursor: copy; }
+#game-canvas.move-cursor { cursor: pointer; }
+
+.map-tools { position: absolute; z-index: 3; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 5px; }
+.map-tool { display: inline-flex; align-items: center; justify-content: center; flex-direction: column; gap: 2px; min-width: 46px; min-height: 46px; padding: 0 6px; color: var(--text); background: linear-gradient(180deg, rgba(70,80,75,.94), rgba(40,48,45,.94)); border: 1px solid var(--edge); border-radius: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 2px 0 #0b0e0d; }
+.map-tool .btn-label { font-size: .64rem; line-height: 1; }
+.map-tool.labeled { min-height: 54px; }
+.map-tool[aria-pressed="true"] { color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); }
+.map-readout { position: absolute; z-index: 3; left: 10px; bottom: 10px; display: flex; gap: 10px; padding: 3px 8px; font: 800 .8rem var(--display); letter-spacing: .08em; color: var(--ok); background: rgba(11,16,14,.82); border: 1px solid #000; pointer-events: none; }
+
+/* ---------- 建造選單：文字標籤＋說明列 ---------- */
+.build-menu { display: grid; gap: 8px; }
+.build-tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.build-tab { flex-direction: column; gap: 1px; min-height: 52px; padding: 4px 0 3px; }
+.tab-label { font-size: .64rem; line-height: 1.1; white-space: nowrap; }
+.build-button { flex-direction: column; justify-content: flex-start; gap: 2px; min-height: 76px; padding: 14px 3px 5px; }
+.build-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .7rem; line-height: 1.2; color: var(--text); }
+.build-button.active .build-name { color: #1b1006; font-weight: 700; }
+.build-button.locked .build-name { opacity: .5; }
+.build-hint { margin: 0; min-height: 3em; padding: 7px 9px; font-size: .78rem; line-height: 1.5; color: var(--ok); background: var(--lcd-bg); border: 1px solid #000; box-shadow: inset 0 2px 4px rgba(0,0,0,.7); }
+.build-hint.warn { color: var(--warn); }
+.stat-cell small { font-size: .64rem; color: var(--muted); }
+
+/* ---------- 底部操作列與更多選單（只在手機） ---------- */
+.dock, .more-menu { display: none; }
+.dock-button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 56px; padding: 4px 2px; font-size: .74rem; font-weight: 600; color: var(--text); background: none; border: 0; border-right: 1px solid rgba(0,0,0,.35); }
+.dock-button:last-child { border-right: 0; }
+.dock-button.active, .dock-button[aria-pressed="true"] { color: #1b1006; background: linear-gradient(180deg, #f58348, var(--signal)); }
+.more-menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; font-size: .9rem; text-align: left; color: var(--text); background: none; border: 0; border-bottom: 1px solid rgba(0,0,0,.35); }
+.more-menu button:last-child { border-bottom: 0; }
+.more-menu button:active { background: rgba(238,106,44,.25); }
+
+/* ---------- 教學卡片可收合 ---------- */
+.tutorial-card.collapsed .tutorial-meter, .tutorial-card.collapsed .tutorial-body, .tutorial-card.collapsed .tutorial-actions { display: none; }
+.tutorial-card.collapsed { padding-block: 6px; }
+
+/* ---------- 平板與手機 ---------- */
 @media (max-width: 900px) {
-  .tutorial-card { left: 8px; right: 64px; top: 8px; width: auto; padding-block: 8px; }
+  body.in-game .topbar { display: none; }
+  .game-screen { height: 100dvh; padding: 6px 6px calc(var(--dock-h) + var(--safe-b) + 6px); gap: 6px; }
+  .hud { flex-wrap: wrap; gap: 6px 8px; padding: 6px 8px; }
+  .hud > .panel-open, .hud .speed-group, .hud .clock-state, #back-home .btn-label { display: none; }
+  .speed-cycle { display: inline-flex; align-items: center; justify-content: center; }
+  .time-controls { margin-left: auto; }
+  .resource-strip { flex: 1 1 100%; order: 3; min-height: 36px; }
+  .game-layout, .game-layout[data-panel="closed"] { grid-template-columns: minmax(0, 1fr); }
+  .map-frame { padding: 4px; }
+  #move-mode, #view-hq { display: none; }
+  .map-tool { min-width: 44px; min-height: 44px; }
+
+  .side-panel {
+    position: fixed; z-index: 20; left: 0; right: 0; bottom: calc(var(--dock-h) + var(--safe-b)); max-height: min(58dvh, 520px);
+    border-left: 0; border-right: 0; box-shadow: 0 -10px 30px rgba(0,0,0,.55);
+  }
+  .panel-head { padding: 10px 12px; }
+  .panel-head .icon-button { width: 44px; height: 44px; }
+  #panel-toggle svg { transform: rotate(-90deg); }
+  .build-grid { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+  .build-tab { min-height: 56px; }
+
+  .dock { position: fixed; z-index: 25; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); height: calc(var(--dock-h) + var(--safe-b)); padding-bottom: var(--safe-b); border-width: 1px 0 0; }
+  .dock::before { display: none; }
+  .more-menu { position: fixed; z-index: 26; right: 8px; bottom: calc(var(--dock-h) + var(--safe-b) + 8px); display: block; width: min(260px, calc(100vw - 16px)); overflow: hidden; }
+  .more-menu[hidden] { display: none; }
+  .more-menu::before { display: none; }
+
+  .info-card { left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 52%; }
+  .transfer-form { grid-template-columns: minmax(0,1.4fr) minmax(0,1fr) 56px auto; }
+  .transfer-form > .icon { display: none; }
+  .tutorial-card { left: 6px; right: 62px; top: 6px; width: auto; padding-block: 8px; }
   .pause-badge { top: auto; bottom: 10px; }
+  .map-readout { display: none; }
+}
+@media (max-width: 640px) {
+  .topbar { padding: 0 10px; }
+  .led-tag, .brand-name { display: none; }
+  .account-button { max-width: 9em; }
+  .nameplate { padding: 34px 20px; }
+  .preset-group { grid-template-columns: repeat(3, 1fr); }
+  .lcd { min-width: 0; padding: 1px 6px; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .hud .btn-label, .topbar .btn-label { display: none; }
+  .icon-button.labeled { padding: 0; width: 40px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  :root { --topbar-h: 38px; --hud-h: 44px; --dock-h: 48px; }
+  .topbar::after { display: none; }
+  .game-screen { padding-top: 4px; gap: 4px; }
+  .hud { min-height: var(--hud-h); padding-block: 3px; }
+  .side-panel { max-height: 70dvh; }
+  .dock-button { min-height: 44px; flex-direction: row; gap: 6px; }
+  .map-tools { flex-direction: row; }
+}
+@media (hover: none) and (pointer: coarse) {
+  .icon-button.small { width: 40px; height: 40px; }
+}
+
+/* 頂欄與指令列的文字按鈕：寬度跟著文字走（需壓過舊的固定寬度規則） */
+.topbar-tools .icon-button.labeled, body.in-game .topbar-tools .icon-button.labeled { width: auto; min-width: 38px; padding: 0 10px 0 8px; gap: 6px; }
+@media (min-width: 901px) and (max-width: 1100px) {
+  .topbar-tools .icon-button.labeled, body.in-game .topbar-tools .icon-button.labeled { width: 38px; padding: 0; }
+}
+@media (max-width: 900px) {
+  .tutorial-card { gap: 6px; padding: 6px 8px 6px 12px; }
+  .tutorial-title { font-size: .86rem; }
+  .tutorial-body { font-size: .76rem; line-height: 1.5; }
+  .tutorial-card .icon-button.small { width: 36px; height: 36px; }
+  .tutorial-meter { height: 4px; }
 }

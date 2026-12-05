@@ -25,7 +25,7 @@ export const TUTORIAL_STEPS = [
     done: world => world.selectedUnitIds.length > 0
   },
   {
-    id: "move", title: "下達移動命令", target: "#move-mode",
+    id: "move", title: "下達移動命令", target: "#move-mode, #dock-move",
     body: "選著單位時按滑鼠右鍵（觸控：長按）下令；也可以按「移動」按鈕或 M 鍵，再點擊地圖。",
     done: world => MAP_UNITS.some(start => {
       const unit = world.units.find(item => item.id === start.id);
@@ -33,22 +33,22 @@ export const TUTORIAL_STEPS = [
     })
   },
   {
-    id: "camera", title: "移動與縮放鏡頭", target: "#zoom-in",
+    id: "camera", title: "移動與縮放鏡頭", target: "#zoom-in, #dock-hq",
     body: "用 WASD／方向鍵、滑鼠中鍵拖曳（觸控：單指拖曳）平移；滾輪或 +／− （觸控：雙指）縮放。按 H 回到總部。",
     done: world => hasFlag(world, "camera")
   },
   {
-    id: "mine", title: "建造普通礦井", target: "#build-menu",
+    id: "mine", title: "建造普通礦井", target: "#build-menu .build-button[data-build=commonMine], #dock-build",
     body: "左側建造選單的「採集」分類，選擇普通礦井（快捷鍵 1），再點擊地圖空地。礦井會把木頭、石頭或石油存進自己的庫存。",
     done: world => hasBuilding(world, "commonMine")
   },
   {
-    id: "tech", title: "解鎖「石油」科技", target: "#tech-open",
+    id: "tech", title: "解鎖「石油」科技", target: "#tech-open, #dock-tech",
     body: "按 T 開啟科技樹，解鎖「石油（電）」。建築依升級路線解鎖，費用從總部庫存扣除。",
     done: world => isTechUnlocked(world, "oil")
   },
   {
-    id: "plant", title: "建造火力發電廠", target: "#build-menu",
+    id: "plant", title: "建造火力發電廠", target: "#build-menu .build-tab:nth-child(2), #dock-build",
     body: "按 E 切到「能源」分類，建造火力發電廠。電網供電不足時，礦井與工廠會依滿足率減速。",
     done: world => hasBuilding(world, "thermalPlant")
   },
@@ -72,12 +72,12 @@ export const TUTORIAL_STEPS = [
     done: world => hasFlag(world, "paused")
   },
   {
-    id: "fast", title: "加速", target: ".speed-group",
+    id: "fast", title: "加速", target: ".speed-group, #speed-cycle",
     body: "按 X 切 2×、C 切 4×，或用 ] 逐檔加速。等待生產或訓練時很好用。",
     done: world => hasFlag(world, "fast")
   },
   {
-    id: "slow", title: "減速", target: ".speed-group",
+    id: "slow", title: "減速", target: ".speed-group, #speed-cycle",
     body: "按 V 切 0.5×，或用 [ 逐檔減速。戰鬥吃緊時可以放慢來指揮；Z 回到 1×。",
     done: world => hasFlag(world, "slow")
   },

@@ -27,6 +27,7 @@ export const HOTKEYS = [
   { id: "train", group: "建造", label: "總部訓練步兵", codes: ["KeyR"], show: "R" },
 
   { id: "tech", group: "面板", label: "科技樹與政策", codes: ["KeyT"], show: "T" },
+  { id: "panel", group: "面板", label: "開關建造面板", codes: ["KeyB"], show: "B" },
   { id: "settings", group: "面板", label: "畫質設定", codes: ["KeyG"], show: "G" },
   { id: "help", group: "面板", label: "快捷鍵說明", keys: ["?", "/"], codes: ["F1"], show: "?" }
 ];

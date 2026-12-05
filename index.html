@@ -18,9 +18,9 @@
       <a class="brand" href="./" aria-label="HANEXO 首頁"><span class="brand-mark" aria-hidden="true">H</span><span class="brand-name">HANEXO</span></a>
       <div class="topbar-tools">
         <span class="led-tag"><i class="led on" aria-hidden="true"></i>本機模擬</span>
-        <button type="button" class="icon-button" data-open-settings aria-haspopup="dialog" aria-label="畫質設定" title="畫質設定（G）"><span data-icon="settings"></span></button>
-        <button type="button" class="icon-button" id="tech-open" aria-haspopup="dialog" aria-label="科技樹與政策" title="科技樹與政策（T）"><span data-icon="tech"></span></button>
-        <button type="button" class="icon-button" id="help-open" aria-haspopup="dialog" aria-label="快捷鍵說明" title="快捷鍵說明（?）"><span data-icon="help"></span></button>
+        <button type="button" class="icon-button labeled" data-open-settings aria-haspopup="dialog" aria-label="畫質設定" title="畫質設定（G）"><span data-icon="settings"></span><span class="btn-label">設定</span></button>
+        <button type="button" class="icon-button labeled" id="tech-open" aria-haspopup="dialog" aria-label="科技樹與政策" title="科技樹與政策（T）"><span data-icon="tech"></span><span class="btn-label">科技</span></button>
+        <button type="button" class="icon-button labeled" id="help-open" aria-haspopup="dialog" aria-label="快捷鍵說明" title="快捷鍵說明（?）"><span data-icon="help"></span><span class="btn-label">說明</span></button>
         <button id="account-button" class="icon-button account-button" type="button" aria-label="確認帳號中" title="前往共用帳號中心" disabled><span data-icon="user"></span></button>
       </div>
     </header>
@@ -40,11 +40,13 @@
     </section>
 
     <section id="game-screen" class="screen game-screen" hidden>
-      <div class="game-toolbar plate">
-        <button id="back-home" type="button" class="icon-button" aria-label="回主選單" title="回主選單"><span data-icon="back"></span></button>
+      <!-- 指令列：返回、時間、暫停、速度、資源。手機上資源移到第二列。 -->
+      <div class="hud plate">
+        <button id="back-home" type="button" class="icon-button labeled" aria-label="回主選單" title="回主選單"><span data-icon="back"></span><span class="btn-label">主選單</span></button>
+        <button type="button" class="icon-button labeled panel-open" data-toggle-panel aria-expanded="true" aria-controls="side-panel" aria-label="建造面板" title="開關建造面板（B）"><span data-icon="hammer"></span><span class="btn-label">建造</span></button>
         <div class="time-controls">
           <span class="lcd" id="strip-time" aria-label="模擬時間">00:00</span>
-          <span id="clock-state" class="clock-state sr-only" data-state="running" role="status">運行中</span><span class="clock-dot" aria-hidden="true"></span>
+          <span id="clock-state" class="clock-state sr-only" data-state="running" role="status">運行中</span>
           <button id="pause-button" type="button" class="icon-button" aria-pressed="false" aria-label="暫停" title="暫停（空白）"><span data-icon="pause"></span></button>
           <div class="speed-group" role="group" aria-label="模擬速度">
             <button type="button" class="icon-button speed-button" data-speed="0.5" aria-pressed="false" aria-label="0.5 倍速（減速）" title="0.5 倍速・減速（V）"><span data-icon="speedHalf"></span></button>
@@ -52,37 +54,40 @@
             <button type="button" class="icon-button speed-button" data-speed="2" aria-pressed="false" aria-label="2 倍速" title="2 倍速（X）"><span data-icon="speed2"></span></button>
             <button type="button" class="icon-button speed-button" data-speed="4" aria-pressed="false" aria-label="4 倍速" title="4 倍速（C）"><span data-icon="speed4"></span></button>
           </div>
+          <button id="speed-cycle" type="button" class="speed-cycle" aria-label="切換速度" title="切換速度（點一下加速，到頂回 0.5×）"><span id="speed-cycle-value">1×</span></button>
         </div>
+        <div id="resource-strip" class="resource-strip" role="list" aria-label="總部資源"></div>
       </div>
 
-      <div class="game-layout">
-        <aside id="side-panel" class="side-panel" data-open="false" aria-label="控制面板">
-          <button id="panel-toggle" type="button" class="drawer-handle" aria-expanded="false" aria-controls="panel-scroll" aria-label="控制面板" title="控制面板">
-            <span class="grip" aria-hidden="true"></span><span data-icon="hammer"></span><span id="drawer-hint" class="drawer-hint" aria-live="polite"></span>
-          </button>
+      <div class="game-layout" data-panel="open">
+        <aside id="side-panel" class="side-panel plate" data-open="true" aria-label="建造面板">
+          <header class="panel-head">
+            <span class="panel-title"><span data-icon="hammer"></span>建造</span>
+            <span id="drawer-hint" class="drawer-hint" aria-live="polite"></span>
+            <button id="panel-toggle" type="button" class="icon-button small labeled-inline" data-toggle-panel aria-expanded="true" aria-controls="panel-scroll" aria-label="收合面板" title="收合面板（B）"><span data-icon="chevronLeft"></span></button>
+          </header>
           <div id="panel-scroll" class="panel-scroll">
-            <section class="panel-block stats-block" aria-label="戰場概況">
-              <div class="stat-cell" title="我方單位"><span data-icon="unit"></span><strong id="unit-value" class="lcd">3</strong></div>
-              <div class="stat-cell" title="建築數量"><span data-icon="building"></span><strong id="building-value" class="lcd">1</strong></div>
-              <div class="stat-cell" title="控制格數"><span data-icon="flag"></span><strong id="territory-value" class="lcd">1</strong></div>
+            <section class="stats-block" aria-label="戰場概況">
+              <div class="stat-cell" title="我方單位"><span data-icon="unit"></span><strong id="unit-value" class="lcd">3</strong><small>單位</small></div>
+              <div class="stat-cell" title="建築數量"><span data-icon="building"></span><strong id="building-value" class="lcd">1</strong><small>建築</small></div>
+              <div class="stat-cell" title="控制格數"><span data-icon="flag"></span><strong id="territory-value" class="lcd">1</strong><small>領地</small></div>
             </section>
             <section class="panel-block" id="build-panel" aria-label="建造">
               <div id="build-menu" class="build-menu"></div>
-              <button id="cancel-build" type="button" class="icon-button full-width" hidden aria-label="取消建造" title="取消建造（Esc）"><span data-icon="close"></span></button>
+              <button id="cancel-build" type="button" class="small-button full-width" hidden>取消建造（Esc）</button>
             </section>
           </div>
         </aside>
 
         <div class="map-frame plate">
-          <div id="resource-strip" class="resource-strip" role="list" aria-label="總部資源"></div>
           <div class="map-stage">
             <canvas id="game-canvas" aria-label="HANEXO 無限延伸戰場網格" tabindex="0"></canvas>
             <div class="map-tools" role="group" aria-label="地圖工具">
-              <button id="move-mode" type="button" class="map-tool" aria-pressed="false" aria-label="移動模式" title="移動模式（M）"><span data-icon="move"></span></button>
+              <button id="move-mode" type="button" class="map-tool labeled" aria-pressed="false" aria-label="移動模式" title="移動模式（M）"><span data-icon="move"></span><span class="btn-label">移動</span></button>
               <button id="zoom-in" type="button" class="map-tool" aria-label="放大" title="放大（+）"><span data-icon="zoomIn"></span></button>
               <button id="zoom-out" type="button" class="map-tool" aria-label="縮小" title="縮小（−）"><span data-icon="zoomOut"></span></button>
               <button id="view-fit" type="button" class="map-tool" aria-label="顯示整張地圖" title="顯示整張地圖（F）"><span data-icon="fit"></span></button>
-              <button id="view-hq" type="button" class="map-tool" aria-label="回到總部" title="回到總部（H）"><span data-icon="hq"></span></button>
+              <button id="view-hq" type="button" class="map-tool labeled" aria-label="回到總部" title="回到總部（H）"><span data-icon="hq"></span><span class="btn-label">總部</span></button>
             </div>
             <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
             <div id="pause-badge" class="pause-badge" role="status" hidden><span class="led" aria-hidden="true"></span>已暫停</div>
@@ -94,6 +99,21 @@
             </section>
           </div>
         </div>
+      </div>
+
+      <!-- 手機底部操作列：每顆都有文字，最常用的操作一指可達。 -->
+      <nav id="dock" class="dock plate" aria-label="主要操作">
+        <button type="button" id="dock-build" class="dock-button" data-toggle-panel aria-expanded="false" aria-controls="side-panel"><span data-icon="hammer"></span><span>建造</span></button>
+        <button type="button" id="dock-move" class="dock-button" aria-pressed="false"><span data-icon="move"></span><span>移動</span></button>
+        <button type="button" id="dock-hq" class="dock-button"><span data-icon="hq"></span><span>總部</span></button>
+        <button type="button" id="dock-tech" class="dock-button" data-proxy="#tech-open"><span data-icon="tech"></span><span>科技</span></button>
+        <button type="button" id="dock-more" class="dock-button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><span data-icon="more"></span><span>更多</span></button>
+      </nav>
+      <div id="more-menu" class="more-menu plate" role="menu" hidden>
+        <button type="button" role="menuitem" data-proxy="#view-fit"><span data-icon="fit"></span>顯示整張地圖</button>
+        <button type="button" role="menuitem" data-proxy="#help-open"><span data-icon="help"></span>操作說明</button>
+        <button type="button" role="menuitem" data-proxy="[data-open-settings]"><span data-icon="settings"></span>畫質設定</button>
+        <button type="button" role="menuitem" data-proxy="#back-home"><span data-icon="back"></span>回主選單</button>
       </div>
     </section>
     <div id="notice" class="notice" role="status" aria-live="polite"></div>

@@ -37,9 +37,12 @@ const pauseButton = $("#pause-button");
 const clockState = $("#clock-state");
 const moveModeButton = $("#move-mode");
 const sidePanel = $("#side-panel");
+const gameLayout = $(".game-layout");
+const moreMenu = $("#more-menu");
+const dockMove = $("#dock-move");
+const PANEL_KEY = "hanexo.panelOpen";
 const techDialog = $("#tech-dialog");
 const helpDialog = $("#help-dialog");
-const panelToggle = $("#panel-toggle");
 
 // ---------- 狀態 ----------
 let world = null;
@@ -195,6 +198,8 @@ function startGame({ tutorial = false } = {}) {
   homeScreen.hidden = true;
   gameScreen.hidden = false;
   document.body.classList.add("in-game");
+  setPanel(isMobileLayout() ? false : readPanelPreference(), { remember: false });
+  closeMoreMenu();
   resizeCanvas();
   setStartView();
   // 面板與工具列的版面在下一幀才會穩定，再校正一次起始視角。
@@ -224,7 +229,7 @@ function returnHome() {
   gameScreen.hidden = true;
   homeScreen.hidden = false;
   document.body.classList.remove("in-game");
-  closeDrawer();
+  closeMoreMenu();
 }
 
 function resizeCanvas() {
@@ -335,7 +340,7 @@ function setBuildMode(type) {
     return;
   }
   buildMode = buildMode === type ? null : type;
-  if (buildMode) { moveMode = false; closeDrawerOnMobile(); }
+  if (buildMode) { moveMode = false; closePanelOnMobile(); }
   updateControls();
   updateBuildPreview();
 }
@@ -350,6 +355,7 @@ function updateControls() {
   clockState.dataset.state = paused ? "paused" : "running";
   pauseBadge.hidden = !paused || Boolean(world?.winner);
   $("#speed-value").textContent = formatSpeed(speed);
+  $("#speed-cycle-value").textContent = formatSpeed(speed);
   document.querySelectorAll("[data-speed]").forEach(button => {
     const active = Number(button.dataset.speed) === speed;
     button.classList.toggle("active", active);
@@ -359,6 +365,8 @@ function updateControls() {
   $("#cancel-build").hidden = !buildMode;
   moveModeButton.classList.toggle("active", moveMode);
   moveModeButton.setAttribute("aria-pressed", String(moveMode));
+  dockMove.classList.toggle("active", moveMode);
+  dockMove.setAttribute("aria-pressed", String(moveMode));
   canvas.classList.toggle("building-cursor", Boolean(buildMode));
   canvas.classList.toggle("move-cursor", moveMode);
 }
@@ -417,17 +425,49 @@ function selectionSummary() {
   return building ? building.label : "";
 }
 
-// ---------- 行動版抽屜 ----------
+// ---------- 可收合的建造面板 ----------
+// 桌面：左側欄開／收，收起後地圖滿版；手機：底部面板，開啟時蓋在地圖上。偏好只在桌面記憶。
 const isMobileLayout = () => matchMedia("(max-width: 900px)").matches;
-function setDrawer(open) {
-  sidePanel.dataset.open = String(open);
-  panelToggle.setAttribute("aria-expanded", String(open));
-  panelToggle.setAttribute("aria-label", open ? "收起面板" : "控制面板");
-  requestAnimationFrame(resizeCanvas);
+function readPanelPreference() {
+  try { return globalThis.localStorage?.getItem(PANEL_KEY) !== "0"; } catch { return true; }
 }
-function closeDrawer() { setDrawer(false); }
-function closeDrawerOnMobile() { if (isMobileLayout()) closeDrawer(); }
-panelToggle.addEventListener("click", () => setDrawer(sidePanel.dataset.open !== "true"));
+function setPanel(open, { remember = true } = {}) {
+  sidePanel.dataset.open = String(open);
+  gameLayout.dataset.panel = open ? "open" : "closed";
+  document.querySelectorAll("[data-toggle-panel]").forEach(button => {
+    button.setAttribute("aria-expanded", String(open));
+    button.classList.toggle("active", open && button.classList.contains("dock-button"));
+  });
+  $("#panel-toggle").setAttribute("aria-label", open ? "收合面板" : "展開面板");
+  if (open) closeMoreMenu();
+  if (remember && !isMobileLayout()) { try { globalThis.localStorage?.setItem(PANEL_KEY, open ? "1" : "0"); } catch { /* 無法儲存時略過 */ } }
+}
+const togglePanel = () => setPanel(sidePanel.dataset.open !== "true");
+const closePanelOnMobile = () => { if (isMobileLayout()) setPanel(false); };
+document.querySelectorAll("[data-toggle-panel]").forEach(button => button.addEventListener("click", togglePanel));
+
+// ---------- 手機「更多」選單與按鈕代理 ----------
+function closeMoreMenu() {
+  moreMenu.hidden = true;
+  $("#dock-more").setAttribute("aria-expanded", "false");
+}
+$("#dock-more").addEventListener("click", () => {
+  const open = moreMenu.hidden;
+  moreMenu.hidden = !open;
+  $("#dock-more").setAttribute("aria-expanded", String(open));
+  if (open) setPanel(false);
+});
+// 底部列與更多選單的按鈕只是轉發，真正的邏輯仍在原本的按鈕上，避免兩套行為不一致。
+document.querySelectorAll("[data-proxy]").forEach(button => button.addEventListener("click", () => {
+  closeMoreMenu();
+  document.querySelector(button.dataset.proxy)?.click();
+}));
+$("#dock-move").addEventListener("click", () => moveModeButton.click());
+$("#dock-hq").addEventListener("click", () => $("#view-hq").click());
+document.addEventListener("pointerdown", event => {
+  if (!moreMenu.hidden && !event.target.closest("#more-menu, #dock-more")) closeMoreMenu();
+});
+$("#speed-cycle").addEventListener("click", () => setSpeed(speed >= 4 ? 0.5 : stepSpeed(speed, 1)));
 
 // ---------- 事件綁定 ----------
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
@@ -485,7 +525,8 @@ const ACTIONS = {
     world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null;
     renderer.invalidate(); inspector.refresh(true); syncTutorial();
   },
-  cancel: () => { if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
+  panel: togglePanel,
+  cancel: () => { if (!moreMenu.hidden) closeMoreMenu(); else if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
   categoryPrev: () => buildMenu.cycleCategory(-1),
   categoryNext: () => buildMenu.cycleCategory(1),
   train: () => { const result = trainUnit(world, "player"); if (!result.ok) showNotice(result.reason); updateHud(true); inspector.refresh(true); syncTutorial(); },
@@ -516,6 +557,8 @@ window.addEventListener("keydown", event => {
   ACTIONS[hotkey.id]?.();
 });
 
+// 手機上點地圖時順手收起底部面板與更多選單，避免它們蓋住戰場。
+canvas.addEventListener("pointerdown", () => { if (isMobileLayout()) { closeMoreMenu(); closePanelOnMobile(); } });
 new ResizeObserver(() => resizeCanvas()).observe(canvas);
 window.addEventListener("resize", resizeCanvas);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { lastFrame = 0; resizeCanvas(); } });
