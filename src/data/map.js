@@ -97,6 +97,9 @@ export const MULTI_ENEMY_BASES = [
   { id: "hq-enemy-south", type: "hq", owner: "enemy", x: 41, y: 27, inventory: START_STOCK, label: "南部敵軍前哨" }
 ];
 
+/** 無盡模式場上同時存在的敵營上限。 */
+export const ENDLESS_MAX_GROUPS = 4;
+
 /** 三方混戰模式（玩家 vs 赤焰軍團 vs 紫曜軍團）。 */
 export const THREE_WAY_STRUCTURES = [
   { id: "hq-player", type: "hq", owner: "player", x: 4, y: 16, inventory: START_STOCK },

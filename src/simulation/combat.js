@@ -182,8 +182,11 @@ export function destroyBuilding(world, building, attackerOwner = null) {
   if (world.selectedBuildingId === building.id) world.selectedBuildingId = null;
   if (building.type === "hq" && isHostile("player", building.owner)) {
     const remaining = world.structures.filter(item => item.type === "hq" && isHostile("player", item.owner) && item.hp > 0);
-    if (!remaining.length) world.winner = "player";
-    else pushCombatEvent(world, { kind: "hqDown", label: building.label, remaining: remaining.length });
+    if (!remaining.length && !world.endless) world.winner = "player";
+    else {
+      if (world.endless && !remaining.length) world.endlessRespawnTimer = Math.min(world.endlessRespawnTimer ?? 12, 12);
+      pushCombatEvent(world, { kind: "hqDown", label: building.label, remaining: remaining.length, endless: Boolean(world.endless) });
+    }
   }
 }
 

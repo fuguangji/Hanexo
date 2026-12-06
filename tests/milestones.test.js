@@ -8,7 +8,7 @@ import {
 } from "../src/simulation/world.js";
 import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
 import { UNIT_CAP, MAX_UNIT_CAP, UNIT_TYPES, createUnit, damageEntity, demolishBuilding, destroyBuilding, isHostile, launchSortie, setAutoTrain, trainUnit, unitCapFor, unitCount } from "../src/simulation/combat.js";
-import { MAP_NODES, terrainAt } from "../src/data/map.js";
+import { ENDLESS_MAX_GROUPS, MAP_NODES, terrainAt } from "../src/data/map.js";
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
 import { iconNames } from "../src/ui/icons.js";
@@ -570,4 +570,29 @@ test("Three-way FFA mode, smarter multi-unit/defense AI, richer map & rare resou
   const terrains = new Set();
   for (let y = 0; y < 32; y++) for (let x = 0; x < 48; x++) terrains.add(terrainAt(x, y));
   assert.equal(terrains.size, 3, "start zone has plain, rough and water biome variety");
+});
+
+test("Endless mode: defeating all HQs never ends match, respawns in varied sectors capped at 4 groups & saves", () => {
+  const endless = createWorld({ enemyAI: true, endless: true });
+  const hostile = () => endless.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0);
+  assert.equal(hostile().length, 2, "endless starts with 2 enemy HQs (red + purple)");
+
+  // Destroying both starting enemy HQs does not end the game and triggers quick respawn
+  for (const hq of hostile()) damageEntity(endless, hq, 99999);
+  assert.equal(hostile().length, 0);
+  assert.equal(endless.winner, null, "endless mode never sets player winner when clearing all enemy HQs");
+  assert.ok(endless.endlessRespawnTimer <= 12, "clearing field schedules quick respawn");
+
+  // Running simulation respawns enemies across varied positions, capped strictly at 4 groups
+  run(endless, 140);
+  const spawned = hostile();
+  assert.equal(spawned.length, ENDLESS_MAX_GROUPS, "endless caps active hostile HQs at 4");
+  assert.ok(endless.endlessWave >= 4);
+  const coords = new Set(spawned.map(h => `${h.x},${h.y}`));
+  assert.equal(coords.size, ENDLESS_MAX_GROUPS, "each respawned group sits at a distinct location");
+
+  // Save/load preserves endless state
+  const restored = deserializeWorld(serializeWorld(endless));
+  assert.equal(restored.endless, true);
+  assert.equal(restored.endlessWave, endless.endlessWave);
 });

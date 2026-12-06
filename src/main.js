@@ -73,6 +73,7 @@ let session = 0;
 let tutorialMode = false;
 let multiEnemyMode = false;
 let threeWayMode = false;
+let endlessMode = false;
 let radarIndex = 0;
 let lastFrame = 0;
 let lastDraw = 0;
@@ -208,13 +209,14 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startGame({ tutorial = false, multiEnemy = false, threeWay = false, loadedWorld = null } = {}) {
+function startGame({ tutorial = false, multiEnemy = false, threeWay = false, endless = false, loadedWorld = null } = {}) {
   session += 1;
   const id = session;
   tutorialMode = tutorial;
   multiEnemyMode = loadedWorld ? Boolean(loadedWorld.multiEnemy) : Boolean(multiEnemy);
   threeWayMode = loadedWorld ? Boolean(loadedWorld.threeWay) : Boolean(threeWay);
-  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode });
+  endlessMode = loadedWorld ? Boolean(loadedWorld.endless) : Boolean(endless);
+  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode });
   if (tutorial && !world.tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
@@ -302,7 +304,12 @@ function frame(timestamp, id) {
           showNotice(`【偵察回報】座標 (${r.x}, ${r.y})：敵營建築 ${r.buildings} 座（防禦 ${r.defenses}）、敵軍 ${r.units} 支${hp}｜+3 技術點！`, 6500);
         } else if (ev.kind === "hqDown") {
           sfx.play("explode");
-          showNotice(`已摧毀「${ev.label}」！剩餘敵方指揮部：${ev.remaining}｜+5 技術點！`, 4800);
+          showNotice(ev.endless
+            ? `已擊破「${ev.label}」！剩餘 ${ev.remaining} 組（敵軍正從他處東山再起）｜+5 技術點！`
+            : `已摧毀「${ev.label}」！剩餘敵方指揮部：${ev.remaining}｜+5 技術點！`, 4800);
+        } else if (ev.kind === "hqRespawn") {
+          sfx.play("alert");
+          showNotice(`警報！「${ev.label}」於 (${ev.x}, ${ev.y}) 東山再起（場上敵營 ${ev.count}/${ev.max} 組）！`, 5200);
         } else if (ev.kind === "underAttack") {
           sfx.play("alert");
           lastAttackAt = { x: ev.x, y: ev.y };
@@ -558,7 +565,9 @@ function updateHud(force = false) {
   if (hostileHqs.length) {
     const red = hostileHqs.filter(h => h.owner === "enemy").length;
     const purple = hostileHqs.filter(h => h.owner === "rival").length;
-    enemyRadarText.textContent = purple > 0 ? `敵營 紅${red} · 紫${purple}` : `敵營 ${hostileHqs.length}`;
+    enemyRadarText.textContent = world.endless
+      ? `無盡敵營 ${hostileHqs.length}/4（紅${red}·紫${purple}）`
+      : (purple > 0 ? `敵營 紅${red} · 紫${purple}` : `敵營 ${hostileHqs.length}`);
   }
 
   const entries = Object.entries(stats.hqInventory).filter(([, amount]) => amount > 0.001);
@@ -644,6 +653,7 @@ document.querySelectorAll("[data-mode]").forEach(button => button.addEventListen
   if (button.dataset.mode === "personal") startGame();
   else if (button.dataset.mode === "multi") startGame({ multiEnemy: true });
   else if (button.dataset.mode === "threeway") startGame({ threeWay: true });
+  else if (button.dataset.mode === "endless") startGame({ endless: true });
   else if (button.dataset.mode === "tutorial") startGame({ tutorial: true });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
@@ -664,7 +674,7 @@ $("#result-continue").addEventListener("click", () => {
   }
 });
 $("#result-load").addEventListener("click", () => saveDialog.open());
-$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode }));
+$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode }));
 // 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;

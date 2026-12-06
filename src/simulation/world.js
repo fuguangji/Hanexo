@@ -1,5 +1,5 @@
 import { findPath } from "./pathfinding.js";
-import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, THREE_WAY_STRUCTURES, hash2, terrainAt } from "../data/map.js";
+import { CHUNK_SIZE, DEFAULT_SEED, ENDLESS_MAX_GROUPS, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, THREE_WAY_STRUCTURES, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
 import { UNIT_TYPES, advanceCombat, advanceTraining, buildingMaxHp, createUnit, destroyBuilding, isHostile, unitCapFor } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
@@ -17,14 +17,17 @@ const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 export const MAX_BUILDING_LEVEL = 5;
 
-export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, seed = DEFAULT_SEED } = {}) {
-  const baseStructs = threeWay
+export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, endless = false, seed = DEFAULT_SEED } = {}) {
+  const baseStructs = (threeWay || endless)
     ? THREE_WAY_STRUCTURES
     : (multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES);
   const world = {
     seed: seed >>> 0,
     multiEnemy: Boolean(multiEnemy),
     threeWay: Boolean(threeWay),
+    endless: Boolean(endless),
+    endlessRespawnTimer: endless ? 28 : 0,
+    endlessWave: 0,
     chunks: new Map(),
     _cellRows: new Map(),
     elapsedSeconds: 0,
@@ -40,7 +43,7 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     structures: baseStructs.map(item => {
       const b = makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null);
       if ((item.owner === "enemy" || item.owner === "rival") && item.type === "hq") {
-        b.hp = (multiEnemy || threeWay) ? 1400 : 1200;
+        b.hp = (multiEnemy || threeWay || endless) ? 1400 : 1200;
         b.maxHp = b.hp;
       }
       return b;
@@ -58,7 +61,7 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     tech: createTechState(),
     effects: [],
     ai: enemyAI ? createAIState() : null,
-    rivalAi: enemyAI && threeWay ? createAIState({ waveOffset: 25 }) : null,
+    rivalAi: enemyAI && (threeWay || endless) ? createAIState({ waveOffset: 25 }) : null,
     capturedCells: 0
   };
   world.cells = createCellView(world);
@@ -1143,7 +1146,7 @@ function updateCaptures(world, dt = 0) {
     if (world.winner) break;
     const invader = world.units.find(u => u.hp > 0 && isHostile(u.owner, hq.owner) && Math.abs(u.x - hq.x) + Math.abs(u.y - hq.y) <= 1);
     if (!invader) continue;
-    if (invader.owner === "player") {
+    if (invader.owner === "player" && !world.endless) {
       hq.owner = "player";
       setCellOwner(world, hq.x, hq.y, "player");
       if (!world.structures.some(item => item.type === "hq" && isHostile("player", item.owner) && item.hp > 0)) {
@@ -1153,6 +1156,93 @@ function updateCaptures(world, dt = 0) {
       destroyBuilding(world, hq, invader.owner);
     }
   }
+}
+
+const ENDLESS_SECTORS = [
+  [1, 0], [1, -1], [0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1]
+];
+
+/** 無盡模式：於不同象限動態空降新的敵方指揮部（場上最多維持 ENDLESS_MAX_GROUPS = 4 組）。 */
+export function spawnEndlessEnemyBase(world) {
+  if (!world.endless || world.winner) return null;
+  const hostileHqs = world.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0);
+  if (hostileHqs.length >= ENDLESS_MAX_GROUPS) return null;
+
+  const enemyCount = hostileHqs.filter(s => s.owner === "enemy").length;
+  const rivalCount = hostileHqs.filter(s => s.owner === "rival").length;
+  const owner = enemyCount <= rivalCount ? "enemy" : "rival";
+  const wave = (world.endlessWave || 0) + 1;
+  const anchor = getHQ(world) || { x: 4, y: 16 };
+  const playerStructs = world.structures.filter(s => s.owner === "player" && s.hp > 0);
+
+  let chosen = null;
+  for (let i = 0; i < ENDLESS_SECTORS.length && !chosen; i++) {
+    const [sx, sy] = ENDLESS_SECTORS[(wave * 3 + i) % ENDLESS_SECTORS.length];
+    const dist = 30 + ((wave * 5 + i * 3) % 14);
+    const cx = Math.round(anchor.x + sx * dist);
+    const cy = Math.round(anchor.y + sy * dist);
+    for (let r = 0; r <= 6 && !chosen; r++) {
+      for (let dy = -r; dy <= r && !chosen; dy++) {
+        for (let dx = -r; dx <= r && !chosen; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const x = cx + dx;
+          const y = cy + dy;
+          const cell = getCell(world, x, y);
+          if (cell.terrain === "water" || cell.blocked) continue;
+          if (world.resourceNodes.some(n => n.x === x && n.y === y)) continue;
+          if (playerStructs.some(s => Math.hypot(s.x - x, s.y - y) < 22)) continue;
+          if (hostileHqs.some(h => Math.hypot(h.x - x, h.y - y) < 16)) continue;
+          chosen = { x, y };
+        }
+      }
+    }
+  }
+  if (!chosen) return null;
+
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const c = getCell(world, chosen.x + dx, chosen.y + dy);
+      if (c.terrain === "water") c.terrain = "plain";
+    }
+  }
+  const scale = Math.min(2.4, 1 + wave * 0.14);
+  const stock = {
+    wood: Math.round(300 * scale), stone: Math.round(250 * scale),
+    iron: Math.round(70 * scale), copper: Math.round(20 * scale), oil: Math.round(20 * scale)
+  };
+  const factionName = owner === "rival" ? "紫曜" : "赤焰";
+  const hq = makeBuilding(`hq-endless-${world.nextEntityId++}`, "hq", owner, chosen.x, chosen.y, stock, `${factionName}第${wave}據點`);
+  hq.hp = Math.min(2600, Math.round(1300 + wave * 120));
+  hq.maxHp = hq.hp;
+  hq.aiPlanIndex = 0;
+  world.structures.push(hq);
+  getCell(world, hq.x, hq.y).blocked = true;
+  setCellOwner(world, hq.x, hq.y, owner);
+
+  const guards = [[1, 0], [0, 1], [-1, 0]];
+  for (let i = 0; i < (wave >= 3 ? 3 : 2); i++) {
+    const gx = hq.x + guards[i][0];
+    const gy = hq.y + guards[i][1];
+    if (isWalkable(world, gx, gy, null)) {
+      const kind = wave >= 2 && i === 0 ? "vanguard" : "infantry";
+      const label = owner === "rival" ? `紫軍${UNIT_TYPES[kind].short}` : `敵方${UNIT_TYPES[kind].short}`;
+      world.units.push(createUnit(`unit-${world.nextEntityId++}`, label, gx, gy, owner, kind));
+    }
+  }
+
+  world.endlessWave = wave;
+  world.endlessRespawnTimer = 32;
+  if (!world.combatEvents) world.combatEvents = [];
+  world.combatEvents.push({
+    kind: "hqRespawn",
+    label: hq.label,
+    owner,
+    x: hq.x,
+    y: hq.y,
+    count: hostileHqs.length + 1,
+    max: ENDLESS_MAX_GROUPS
+  });
+  return hq;
 }
 
 export function getWorldStats(world) {

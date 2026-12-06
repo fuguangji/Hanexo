@@ -5,7 +5,7 @@ import { EXTRA, EXTRA_INTERVAL, PLAN } from "../data/ai-plan.js";
 import { acceptsResource } from "./tech.js";
 import {
   addProductionJob, buildAt, checkBuild, createTransferOrder, getUpgradeCost,
-  issueMove, repairBuilding, setBuildingOutput, upgradeBuilding
+  issueMove, repairBuilding, setBuildingOutput, spawnEndlessEnemyBase, upgradeBuilding
 } from "./world.js";
 
 /**
@@ -42,6 +42,15 @@ const primaryHqOf = (world, owner) => world.structures.find(item => item.id === 
 
 export function advanceAI(world, dt) {
   if (world.winner) return;
+  if (world.endless) {
+    const hostileHqs = world.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0);
+    if (hostileHqs.length < 4) {
+      world.endlessRespawnTimer = (world.endlessRespawnTimer ?? 32) - dt;
+      if (world.endlessRespawnTimer <= 0) {
+        if (!spawnEndlessEnemyBase(world)) world.endlessRespawnTimer = 8;
+      }
+    }
+  }
   if (world.ai) stepFactionAI(world, world.ai, "enemy", dt);
   if (world.rivalAi) stepFactionAI(world, world.rivalAi, "rival", dt);
 }
@@ -131,20 +140,16 @@ function rebuildCoreIfLost(world, ai, owner, primary) {
 
 function build(world, ai, owner, primary, hqs) {
   if (rebuildCoreIfLost(world, ai, owner, primary)) return;
-  if (ai.planIndex < PLAN.length) {
-    const outcome = place(world, PLAN[ai.planIndex], owner, primary);
-    if (outcome !== "wait") ai.planIndex += 1;
-  } else if (ai.extraTimer <= 0) {
-    const entry = EXTRA[ai.extraIndex % EXTRA.length];
-    const outcome = place(world, entry, owner, primary);
-    if (outcome !== "wait") { ai.extraIndex += 1; ai.extraTimer = EXTRA_INTERVAL; }
-  }
   for (const hq of hqs) {
-    if (hq === primary) continue;
-    const idx = hq.aiPlanIndex || 0;
-    if (idx < PLAN.length) {
-      const outcome = place(world, PLAN[idx], owner, hq);
-      if (outcome !== "wait") hq.aiPlanIndex = idx + 1;
+    if (hq.aiPlanIndex === undefined) hq.aiPlanIndex = hq === primary ? ai.planIndex : 0;
+    if (hq.aiPlanIndex < PLAN.length) {
+      const outcome = place(world, PLAN[hq.aiPlanIndex], owner, hq);
+      if (outcome !== "wait") hq.aiPlanIndex += 1;
+      if (hq === primary) ai.planIndex = hq.aiPlanIndex;
+    } else if (hq === primary && ai.extraTimer <= 0) {
+      const entry = EXTRA[ai.extraIndex % EXTRA.length];
+      const outcome = place(world, entry, owner, primary);
+      if (outcome !== "wait") { ai.extraIndex += 1; ai.extraTimer = EXTRA_INTERVAL; }
     }
   }
 }
@@ -209,7 +214,7 @@ function pending(world, buildingId, resource) {
 function supply(world, owner, hq) {
   for (const building of world.structures) {
     if (building.owner !== owner || building.type === "hq" || building.hp <= 0) continue;
-    if (world.multiEnemy && distance(building, hq) > 16) continue;
+    if ((world.multiEnemy || world.endless) && distance(building, hq) > 18) continue;
     for (const [resource, amount] of Object.entries(building.inventory)) {
       if (amount >= 4 && !acceptsResource(world.enemyView, building.type, resource)) {
         createTransferOrder(world, building.id, hq.id, resource, Math.floor(amount));
@@ -245,9 +250,9 @@ function chooseUnitKind(world, owner, hq, army) {
 function train(world, ai, owner, hqs) {
   const maxCap = unitCapFor(world, owner);
   const cap = ai.wave === 0
-    ? (world.multiEnemy || world.threeWay ? 4 : 4)
-    : Math.min(maxCap, (world.multiEnemy || world.threeWay ? 6 : 4) + ai.wave * 2);
-  if (ai.planIndex < 7 || unitCount(world, owner) >= cap) return;
+    ? 4
+    : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 6 : 4) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0));
+  if ((ai.planIndex < 7 && !hqs.some(h => (h.aiPlanIndex || 0) >= 7)) || unitCount(world, owner) >= cap) return;
   const army = world.units.filter(u => u.owner === owner && u.hp > 0);
   const trainers = world.structures.filter(s => s.owner === owner && s.hp > 0 && (s.type === "barracks" || s.type === "hq"));
   const primary = hqs[0];
