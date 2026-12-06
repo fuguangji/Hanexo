@@ -9,6 +9,7 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
   let gesture = null;
   let lastPointerType = "mouse";
   let longPressTimer = 0;
+  let suppressContext = false;
 
   const renderer = () => getRenderer();
   const clearLongPress = () => { clearTimeout(longPressTimer); longPressTimer = 0; };
@@ -25,6 +26,9 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
       if (event.button === 1) {
         gesture = { type: "pan", lastX: event.clientX, lastY: event.clientY };
         event.preventDefault();
+      } else if (event.button === 2) {
+        suppressContext = false;
+        gesture = { type: "rmbPan", startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, moved: false };
       } else if (event.button === 0) {
         gesture = { type: "select", startX: event.clientX, startY: event.clientY, moved: false };
       }
@@ -60,6 +64,15 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
       r.panBy(event.clientX - gesture.lastX, event.clientY - gesture.lastY);
       gesture.lastX = event.clientX;
       gesture.lastY = event.clientY;
+    } else if (gesture.type === "rmbPan") {
+      if (!gesture.moved && Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY) > DRAG_THRESHOLD) {
+        gesture.moved = true;
+      }
+      if (gesture.moved) {
+        r.panBy(event.clientX - gesture.lastX, event.clientY - gesture.lastY);
+        gesture.lastX = event.clientX;
+        gesture.lastY = event.clientY;
+      }
     } else if (gesture.type === "select") {
       const dist = Math.hypot(event.clientX - gesture.startX, event.clientY - gesture.startY);
       gesture.moved = gesture.moved || dist > DRAG_THRESHOLD;
@@ -122,6 +135,9 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
     } else if (current.type === "pinch") {
       // 剩一根手指時不要把它當成新的點擊或下令。
       gesture = pointers.size === 1 ? { type: "touch", startX: 0, startY: 0, lastX: [...pointers.values()][0].x, lastY: [...pointers.values()][0].y, moved: true, fired: true } : null;
+    } else if (current.type === "rmbPan") {
+      suppressContext = current.moved;
+      gesture = null;
     } else {
       gesture = null;
     }
@@ -130,14 +146,19 @@ export function createInputController({ canvas, getRenderer, isMoveMode, handler
   function onPointerCancel(event) {
     pointers.delete(event.pointerId);
     clearLongPress();
+    suppressContext = false;
     gesture = null;
     renderer()?.clearSelectionRect();
   }
 
   function onContextMenu(event) {
     event.preventDefault();
+    if (suppressContext) {
+      suppressContext = false;
+      return;
+    }
     // 觸控長按會由 timer 下令；這裡只處理滑鼠右鍵，避免重複下令。
-    if (lastPointerType === "mouse") handlers.onCommand(event.clientX, event.clientY);
+    if (lastPointerType === "mouse") handlers.onCommand(event.clientX, event.clientY, { cancel: true });
   }
 
   function onWheel(event) {

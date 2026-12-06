@@ -3,7 +3,7 @@ import { BUILDING_DEFINITIONS } from "../simulation/economy.js";
 
 export const PALETTE = {
   ink: "#12171a", steel: "#8f9993", plate: "#2f3836", hazard: "#e2b53a", signal: "#ee6a2c",
-  player: "#e8a23c", enemy: "#c8553f", neutral: "#a39f92", selection: "#fff0c4"
+  player: "#e8a23c", enemy: "#c8553f", rival: "#b57edc", neutral: "#a39f92", selection: "#fff0c4"
 };
 
 function slab(ctx, left, top, s, fill, stroke) {
@@ -34,6 +34,12 @@ const DETAIL = {
     for (const x of [0.2, 0.42, 0.64]) rect(ctx, "#b5b5a9", left + s * x, top + s * 0.17, s * 0.13, s * 0.12);
     rect(ctx, PALETTE.hazard, left + s * 0.72, top - s * 0.12, s * 0.13, s * 0.4);
     rect(ctx, PALETTE.ink, left + s * 0.75, top - s * 0.16, s * 0.2, s * 0.08);
+  },
+  barracks(ctx, { cx, left, top, s }) {
+    rect(ctx, "#2b3236", left + s * 0.1, top + s * 0.22, s * 0.8, s * 0.58);
+    rect(ctx, PALETTE.signal, left + s * 0.1, top + s * 0.16, s * 0.8, s * 0.1);
+    rect(ctx, "#14191b", left + s * 0.18, top + s * 0.44, s * 0.26, s * 0.36);
+    rect(ctx, "#14191b", cx + s * 0.06, top + s * 0.44, s * 0.26, s * 0.36);
   },
   warehouse(ctx, { left, top, s }) {
     rect(ctx, "#343e42", left + s * 0.1, top + s * 0.2, s * 0.8, s * 0.58);
@@ -107,6 +113,12 @@ const DETAIL = {
   wire(ctx, { left, top, s, tile }) {
     line(ctx, Math.max(1.5, tile * 0.06), "#d7dcd4", [[left + s * 0.08, top + s * 0.7], [left + s * 0.28, top + s * 0.25], [left + s * 0.48, top + s * 0.7], [left + s * 0.68, top + s * 0.25], [left + s * 0.92, top + s * 0.7]]);
   },
+  wall(ctx, { left, top, s, tile }) {
+    rect(ctx, "#5b6461", left + s * 0.08, top + s * 0.14, s * 0.84, s * 0.72);
+    rect(ctx, "#323937", left + s * 0.16, top + s * 0.26, s * 0.68, s * 0.48);
+    rect(ctx, PALETTE.hazard, left + s * 0.14, top + s * 0.16, s * 0.72, s * 0.08);
+    line(ctx, Math.max(1.5, tile * 0.05), "#151a1c", [[left + s * 0.5, top + s * 0.26], [left + s * 0.5, top + s * 0.74]]);
+  },
   emp(ctx, { cx, cy, s, tile }) {
     ctx.strokeStyle = "#d0b8f0"; ctx.lineWidth = Math.max(1.5, tile * 0.05);
     for (const r of [0.12, 0.24, 0.36]) { ctx.beginPath(); ctx.arc(cx, cy, s * r, 0, Math.PI * 2); ctx.stroke(); }
@@ -128,6 +140,28 @@ const DETAIL = {
     line(ctx, w, "#e0836a", [[cx - s * 0.12, cy + s * 0.12], [cx - s * 0.3, cy - s * 0.3]]);
     line(ctx, w, "#e0836a", [[cx + s * 0.12, cy + s * 0.12], [cx + s * 0.3, cy - s * 0.3]]);
   },
+  shield(ctx, { cx, cy, s, tile }) {
+    ctx.strokeStyle = "#8fe8ff";
+    ctx.lineWidth = Math.max(1.5, tile * 0.06);
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.34, Math.PI * 0.85, Math.PI * 2.15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - s * 0.24);
+    ctx.lineTo(cx + s * 0.2, cy - s * 0.06);
+    ctx.lineTo(cx + s * 0.14, cy + s * 0.22);
+    ctx.lineTo(cx, cy + s * 0.3);
+    ctx.lineTo(cx - s * 0.14, cy + s * 0.22);
+    ctx.lineTo(cx - s * 0.2, cy - s * 0.06);
+    ctx.closePath();
+    ctx.fillStyle = "#18333b";
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#b8f4ff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  },
   airfield(ctx, { cx, cy, left, top, s, tile }) {
     rect(ctx, "#2a3033", left + s * 0.06, cy - s * 0.12, s * 0.88, s * 0.24);
     ctx.setLineDash([tile * 0.1, tile * 0.08]);
@@ -148,8 +182,12 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
   const frame = { cx, cy, s, left, top, tile };
 
   if (quality.shadows) {
-    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.fillStyle = quality.lighting ? "rgba(0,0,0,.46)" : "rgba(0,0,0,.4)";
     ctx.fillRect(left + tile * 0.08, top + tile * 0.12, s, s);
+    if (quality.lighting) {
+      ctx.fillStyle = "rgba(0,0,0,.18)";
+      ctx.fillRect(left + tile * 0.12, top + tile * 0.16, s + tile * 0.04, s + tile * 0.04);
+    }
   }
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(left - tile * 0.04, top - tile * 0.04, s + tile * 0.08, s + tile * 0.08);
@@ -166,6 +204,15 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
     ctx.fillStyle = PALETTE.ink; ctx.fillRect(cx - tile * 0.08, cy - tile * 0.08, tile * 0.16, tile * 0.16);
   } else {
     slab(ctx, left, top, s, ownerColor, "#121719");
+    if (quality.lighting) {
+      ctx.strokeStyle = "rgba(255,255,255,.15)";
+      ctx.lineWidth = Math.max(1, tile * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(left + 1, top + s - 1);
+      ctx.lineTo(left + 1, top + 1);
+      ctx.lineTo(left + s - 1, top + 1);
+      ctx.stroke();
+    }
     if (quality.details) {
       ctx.strokeStyle = "rgba(15,20,22,.62)"; ctx.lineWidth = Math.max(1, tile * 0.035);
       ctx.beginPath();
@@ -179,6 +226,24 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
         ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(definition.glyph, left + s * 0.78, top + s * 0.81);
       }
     }
+  }
+
+  if (structure.level > 1 && tile >= 20) {
+    ctx.fillStyle = "rgba(12,16,15,.82)";
+    ctx.fillRect(left + s * 0.02, top + s * 0.02, s * 0.42, s * 0.3);
+    ctx.fillStyle = "#f3d28e";
+    ctx.font = `800 ${Math.max(7, s * 0.24)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(`L${structure.level}`, left + s * 0.23, top + s * 0.17);
+  }
+  if (structure.owner === "player" && structure.blockedReason && tile >= 14) {
+    ctx.fillStyle = "#ee6a2c";
+    ctx.beginPath();
+    ctx.arc(left + s * 0.86, top + s * 0.14, Math.max(2.5, tile * 0.085), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#101614";
+    ctx.lineWidth = 1;
+    ctx.stroke();
   }
 
   if (selected) {

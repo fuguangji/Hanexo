@@ -44,6 +44,7 @@ export const RESOURCE_DEFINITIONS = {
   bomber: { label: "轟炸機", color: "#8fb0d0" },
   highAltFighter: { label: "高空戰鬥機", color: "#c0d8f0" },
   recon: { label: "偵察機", color: "#a0d8d0" },
+  shuttle: { label: "太空梭", color: "#f6e58d" },
   techPoints: { label: "技術點", color: "#8fe3a0" },
   // 能源與化工
   battery: { label: "電池", color: "#84c9d9" },
@@ -91,7 +92,7 @@ export const RECIPES = Object.fromEntries([
   recipe("highAltFighter", "高空戰鬥機", { copper: 2, steel: 3, techPoints: 1, oil: 2, battery: 2 }, { highAltFighter: 1 }, 20, { scrap: 0.8 }),
   recipe("recon", "偵察機", { copper: 1, steel: 1, oil: 1, battery: 1 }, { recon: 1 }, 10, { scrap: 0.3 }),
   // 核能研究室
-  recipe("research", "核能研究", { uranium: 1 }, { techPoints: 1 }, 8, { chemicalWaste: 0.2 })
+  recipe("research", "核能研究", { uranium: 1 }, { techPoints: 1 }, 4.5, { chemicalWaste: 0.2 })
 ].map(item => [item.id, item]));
 
 /** 建築可接收哪些資源。回傳 null 代表什麼都收（總部、倉庫）。 */

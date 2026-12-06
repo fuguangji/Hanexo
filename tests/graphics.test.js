@@ -45,8 +45,16 @@ test("auto level detection and effective quality", () => {
   assert.equal(detectLevel({ cores: 8, memory: 8, mobile: false, reducedMotion: true }), "low");
   const auto = effectiveQuality(DEFAULT_SETTINGS, "low");
   assert.equal(auto.shadows, false);
+  assert.equal(auto.lighting, false);
+  assert.equal(auto.particles, false);
   assert.equal(auto.level, "low");
-  assert.equal(effectiveQuality(applyPreset(DEFAULT_SETTINGS, "ultra")).level, "ultra");
+  const highEff = effectiveQuality(applyPreset(DEFAULT_SETTINGS, "high"));
+  assert.equal(highEff.lighting, true);
+  assert.equal(highEff.particles, false);
+  const ultraEff = effectiveQuality(applyPreset(DEFAULT_SETTINGS, "ultra"));
+  assert.equal(ultraEff.lighting, true);
+  assert.equal(ultraEff.particles, true);
+  assert.equal(ultraEff.level, "ultra");
 });
 
 test("pixel ratio respects the cap and the resolution scale", () => {

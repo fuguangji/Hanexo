@@ -86,10 +86,9 @@ test("unlocked buildings can be placed, locked ones are refused with the tech na
   assert.equal(buildAt(world, "thermalPlant", 10, 6).ok, true);
 });
 
-test("all 28 policies are listed: 17 take effect, 11 are recorded as pending", () => {
+test("all 28 policies are listed and implemented", () => {
   assert.equal(POLICIES.length, 28);
-  assert.equal(POLICIES.filter(policy => policy.implemented).length, 17);
-  for (const policy of POLICIES.filter(item => !item.implemented)) assert.ok(policy.pending, policy.id);
+  assert.equal(POLICIES.filter(policy => policy.implemented).length, 28);
   assert.equal(new Set(POLICIES.map(policy => policy.id)).size, 28);
 });
 
@@ -103,8 +102,6 @@ test("policies cost tech points, need the tech, respect the slot limit and can b
   assert.equal(setPolicy(world, "powerRevolution", true).ok, true);
   assert.equal(hq.inventory.techPoints, 95);
   assert.equal(policyStatus(world, "powerRevolution"), "active");
-  assert.equal(setPolicy(world, "bruteForce", true).ok, false, "尚未生效的政策不能啟用");
-  assert.equal(policyStatus(world, "bruteForce"), "pending");
   assert.equal(setPolicy(world, "powerRevolution", false).ok, true);
   assert.equal(world.tech.policies.length, 0);
   assert.equal(hq.inventory.techPoints, 95, "停用不退還");

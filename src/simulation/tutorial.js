@@ -60,7 +60,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     id: "train", title: "訓練步兵小隊", target: "#game-canvas",
-    body: "按 R 讓總部訓練步兵（30 木頭、20 鐵，約 12 秒，一次一支）。",
+    body: "按 R 讓總部訓練步兵（30 木頭、20 鐵，約 7 秒，一次一支）。",
     done: world => {
       const hq = world.structures.find(item => item.id === "hq-player");
       return Boolean(hq?.training) || unitCount(world, "player") > MAP_UNITS.length;

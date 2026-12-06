@@ -34,6 +34,11 @@ const station = (label, glyph, color, cost, ammo, options = {}) => ({
 
 const RAW_DEFINITIONS = {
   hq: { label: "總部", glyph: "部", cost: {}, capacity: 3000, color: "#e8a23c", size: 1, look: "hq", category: "storage", hidden: true, hp: 600, armor: 3 },
+  outpost: {
+    label: "前哨據點", glyph: "據", cost: {}, capacity: 400, color: "#7cc2e6", size: 1, look: "outpost",
+    category: "defense", hidden: true, hp: 240, armor: 1,
+    note: "佔領後提供廣域視野，並每 5 秒自動向總部輸送木頭、鐵與技術點。"
+  },
   warehouse: { label: "倉庫", glyph: "倉", cost: { wood: 65, stone: 55 }, capacity: 3000, color: "#b8c6d0", size: 1, look: "warehouse", category: "storage", hp: 240 },
 
   // 採集
@@ -44,13 +49,13 @@ const RAW_DEFINITIONS = {
   },
   metalMine: {
     ...MINE_BASE, label: "普通金屬礦井", glyph: "金", color: "#c58c69", cost: { wood: 40, stone: 30 }, power: 2, look: "mine", category: "extraction",
-    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, tungsten: 0.5, uranium: 0.4 } },
+    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, tungsten: 0.85, uranium: 0.5 } },
     note: "須在普通金屬礦 3 格內；選擇開採鐵、銅、鈾或鎢。"
   },
   refinery: {
-    ...MINE_BASE, label: "煉礦場", glyph: "煉", color: "#c8a0d0", cost: { wood: 60, stone: 60, iron: 20 }, power: 3, look: "refinery", category: "extraction",
-    extractor: { kind: "deposit", deposit: "rareMetal", inputs: { stone: 1 }, outputs: { lithium: 0.5, aluminum: 1, titanium: 0.5, chromium: 0.6, manganese: 0.8, magnesium: 0.8, zinc: 0.8, tungsten: 0.4 } },
-    note: "須在稀有金屬礦 3 格內；每產出 1 單位消耗 1 石頭，可選鋰、鋁、鈦、鉻、錳、鎂、鋅或鎢。"
+    ...MINE_BASE, capacity: 800, label: "煉礦場", glyph: "煉", color: "#c8a0d0", cost: { wood: 60, stone: 60, iron: 20 }, power: 3, look: "refinery", category: "extraction",
+    extractor: { kind: "deposit", deposit: "rareMetal", inputs: { stone: 1 }, outputs: { lithium: 1.0, aluminum: 1.4, titanium: 1.0, chromium: 1.1, manganese: 1.2, magnesium: 1.2, zinc: 1.2, tungsten: 0.9 } },
+    note: "須在稀有金屬礦 3 格內；每產出 1 單位消耗 1 石頭，高效率開採鋰、鋁、鈦、鉻、錳、鎂、鋅或鎢。"
   },
 
   // 能源（單一全域電網）
@@ -71,6 +76,11 @@ const RAW_DEFINITIONS = {
   researchLab: factory("核能研究室", "研", "#8fe3a0", { stone: 100, iron: 40, copper: 40, steel: 60 }, ["research"], { power: 6, look: "lab", capacity: 800 }),
 
   // 軍火
+  barracks: {
+    label: "兵工廠", glyph: "兵", color: "#d68c45", cost: { wood: 50, stone: 40, iron: 20 },
+    capacity: 300, size: 1, look: "barracks", category: "munitions", hp: 220, barracks: true,
+    note: "以 1.5 倍速獨立訓練地面單位，可建多座並支援自動連續生產。"
+  },
   arrowFactory: factory("製箭工廠", "箭", "#d3b57c", { wood: 70, stone: 50, iron: 15 }, ["arrow", "armorPiercingArrow", "steelArrow"], { category: "munitions" }),
   ammoFactory: factory("彈藥工廠", "彈", "#e3c17b", { wood: 70, stone: 60, iron: 25, copper: 10 }, ["bullet", "steelBullet"], { category: "munitions" }),
   samFactory: factory("防空導彈工廠", "導", "#e0836a", { stone: 60, iron: 30, copper: 30, steel: 40 }, ["missile"], { category: "munitions", power: 6 }),
@@ -98,6 +108,11 @@ const RAW_DEFINITIONS = {
     // 接觸型：不射擊，鄰格的敵方單位每隔 interval 秒受傷並減速；有冷凍劑時額外定身。
     contact: { damage: 3, interval: 0.5, slow: 1.5, freeze: 1, coolantCost: 0.05 }
   }),
+  wall: {
+    label: "防禦城牆", glyph: "牆", color: "#8c9690", cost: { wood: 10, stone: 20 },
+    capacity: 20, size: 1, look: "wall", category: "defense", hp: 380, armor: 3,
+    note: "高耐久、高護甲防禦掩體，阻擋敵軍推進，可搭配工程機器人自動維護。"
+  },
   empGun: station("EMP機", "磁", "#c0a0e8", { copper: 30, steel: 20, battery: 10 }, ["copper", "battery"], {
     range: 7, look: "emp", note: "消耗銅與電池。",
     weapons: { cooldown: 2, unitsOnly: true, ammo: [{ resource: "battery", damage: 6, cost: 1, stun: 3 }, { resource: "copper", damage: 3, cost: 1, stun: 1.5 }] }
@@ -112,8 +127,14 @@ const RAW_DEFINITIONS = {
       { resource: "steelArrow", damage: 16, cost: 1, pierce: 1 }, { resource: "armorPiercingArrow", damage: 14, cost: 1, pierce: 3 }, { resource: "arrow", damage: 9, cost: 1 }
     ] }
   }),
-  aaTower: station("防空塔", "防", "#e0836a", { stone: 40, copper: 20, steel: 30 }, ["missile"], { range: 9, look: "aa", note: "消耗防空導彈。" }),
-  airfield: station("機場", "機", "#a8c8e8", { stone: 100, iron: 40, copper: 20, steel: 60 }, ["jet", "bomber", "highAltFighter", "recon"], { range: 12, look: "airfield", aircraft: true, capacity: 200, note: "停放各類飛機。" })
+  aaTower: station("防空塔", "防", "#e0836a", { stone: 40, copper: 20, steel: 30 }, ["missile"], { range: 9, look: "aa", note: "消耗防空導彈攔截敵方空中單位。" }),
+  shieldGen: {
+    label: "防護罩產生器", glyph: "罩", color: "#5ec8e8", cost: { stone: 40, copper: 30, steel: 30 },
+    capacity: 50, size: 1, power: 6, look: "shield", category: "defense", hp: 260, armor: 2,
+    shield: { radius: 4, maxBuildingShield: 140, maxUnitShield: 75, regenPerSec: 8 },
+    note: "耗電並向周圍 4 格投射能量防護罩，為友方建築與單位吸收傷害並自動回充。"
+  },
+  airfield: station("機場", "機", "#a8c8e8", { stone: 100, iron: 40, copper: 20, steel: 60 }, ["jet", "bomber", "highAltFighter", "recon", "shuttle"], { range: 12, look: "airfield", aircraft: true, capacity: 200, note: "停放各類飛機並補給油料或彈藥以執行出擊。" })
 };
 
 // 每棟建築的耐久（hp）與護甲（armor）預設值；個別建築可在定義內覆寫。

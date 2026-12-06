@@ -3,9 +3,9 @@
  * 地形定義在 src/data/map.js（TERRAIN_DEFINITIONS），礦點定義也在同檔。
  * ctx: { root }
  */
-import { getNodeInfo, getResourceNodeAt } from "../simulation/world.js";
+import { getNodeInfo, getResourceNodeAt, getBuildingDefinitions } from "../simulation/world.js";
 import { RESOURCE_NODE_DEFINITIONS, TERRAIN_DEFINITIONS, terrainAt } from "../data/map.js";
-import { getBuildingDefinitions } from "../simulation/world.js";
+import { isCellExplored } from "../simulation/vision.js";
 import { el, formatAmount } from "./dom.js";
 import { icon } from "./icons.js";
 
@@ -39,6 +39,11 @@ export function renderNodeInfo(ctx, world, node) {
 
 export function renderTileInfo(ctx, world, x, y) {
   const { root } = ctx;
+  if (world.explored?.size && !isCellExplored(world, x, y)) {
+    root.append(el("p", "muted-copy", "尚未探索的戰爭迷霧區域，可派遣單位、通訊兵或偵察機前往探勘。"));
+    root.append(line("tile", `${x}, ${y}`, "座標"));
+    return;
+  }
   const terrain = TERRAIN_DEFINITIONS[terrainAt(x, y, world.seed)];
   root.append(el("p", "muted-copy", terrain.description));
   root.append(line("tile", `${x}, ${y}`, "座標"));
