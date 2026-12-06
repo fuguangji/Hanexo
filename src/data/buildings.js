@@ -34,6 +34,11 @@ const station = (label, glyph, color, cost, ammo, options = {}) => ({
 
 const RAW_DEFINITIONS = {
   hq: { label: "總部", glyph: "部", cost: {}, capacity: 3000, color: "#e8a23c", size: 1, look: "hq", category: "storage", hidden: true, hp: 600, armor: 3 },
+  outpost: {
+    label: "前哨據點", glyph: "據", cost: {}, capacity: 400, color: "#7cc2e6", size: 1, look: "outpost",
+    category: "defense", hidden: true, hp: 240, armor: 1,
+    note: "佔領後提供廣域視野，並每 5 秒自動向總部輸送木頭、鐵與技術點。"
+  },
   warehouse: { label: "倉庫", glyph: "倉", cost: { wood: 65, stone: 55 }, capacity: 3000, color: "#b8c6d0", size: 1, look: "warehouse", category: "storage", hp: 240 },
 
   // 採集

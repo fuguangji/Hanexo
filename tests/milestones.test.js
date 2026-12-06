@@ -6,7 +6,7 @@ import {
   enableDefaultAutoRoute, createAutoSupplyFromHQ, issueMove, selectAt, startScoutMission, selectSameKindInBounds,
   getHQ, setBuildingOutput, MAX_BUILDING_LEVEL
 } from "../src/simulation/world.js";
-import { RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
+import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
 import { UNIT_TYPES, createUnit, damageEntity, destroyBuilding, launchSortie, setAutoTrain, trainUnit, unitCount } from "../src/simulation/combat.js";
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
@@ -461,4 +461,20 @@ test("Bugfix regressions: output switch migrates route, bounded unreachable find
   assert.equal(issueMove(corridor, [lead.id, tail.id], 13, 10), true);
   run(corridor, 6);
   assert.ok(lead.x >= 12 && tail.x >= 11, `both units cleared corridor cleanly (${lead.x}, ${tail.x})`);
+
+  // 4. Outpost has hidden definition, cannot be built manually, and captured outpost selects/upgrades cleanly
+  const outpost = world.structures.find(s => s.type === "outpost");
+  assert.ok(outpost);
+  assert.equal(BUILDING_DEFINITIONS.outpost?.hidden, true);
+  assert.equal(buildAt(world, "outpost", 15, 15).ok, false);
+  updateVision(world);
+  world.explored.add(`${outpost.x},${outpost.y}`);
+  const neutralPick = selectAt(world, outpost.x, outpost.y);
+  assert.equal(neutralPick.type, "tile");
+  assert.equal(getExtractionInfo(world, outpost), null);
+  outpost.owner = "player";
+  const capPick = selectAt(world, outpost.x, outpost.y);
+  assert.equal(capPick.type, "building");
+  assert.equal(capPick.entity.id, outpost.id);
+  assert.equal(upgradeBuilding(world, outpost.id).ok, true);
 });

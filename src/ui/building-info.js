@@ -218,6 +218,13 @@ function renderBuildingRole(ctx, world, building) {
   const { root, notify, onWorldChange, refresh } = ctx;
   const definition = getBuildingDefinitions()[building.type];
   const resources = getResourceDefinitions();
+  if (building.type === "outpost") {
+    root.append(stat("flag", "佔領後提供廣域視野，每 5 秒補給總部木頭、鐵與技術點", "前哨據點"));
+  }
+  if (!definition) {
+    if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));
+    return;
+  }
   const extractor = definition.extractor;
   if (extractor) {
     const select = el("select", "field-control");
@@ -243,7 +250,8 @@ function renderBuildingRole(ctx, world, building) {
     root.append(stat("power", `${Number(spec.output.toFixed(1))} · ${Math.round(building.load * 100)}% · ${fuels}`, "發電：額定 · 負載 · 燃料"));
   } else if (definition.power) {
     const power = Number((definition.power * powerFactor(world, building.type)).toFixed(1));
-    root.append(stat("power", `${power} · ${Math.round(world.powers[building.owner].satisfaction * 100)}%`, "用電 · 電網滿足率"));
+    const sat = world.powers[building.owner]?.satisfaction ?? 1;
+    root.append(stat("power", `${power} · ${Math.round(sat * 100)}%`, "用電 · 電網滿足率"));
   }
   if (definition.station || definition.weapons) renderWeapons(ctx, world, building);
   if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));

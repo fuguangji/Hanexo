@@ -54,7 +54,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
         .sort(([a], [c]) => a.localeCompare(c));
       return JSON.stringify(["building", b.id, b.level, b.quality, invSig, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
         b.training && [b.training.kind, Math.floor(b.training.progress)], b.autoTrain || null,
-        b.cd > 0, Math.round(b.load * 100), world.powers[b.owner].satisfaction.toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
+        b.cd > 0, Math.round(b.load * 100), (world.powers[b.owner]?.satisfaction ?? 1).toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
         (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.resource, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length]);
     }
     if (selected.node) return JSON.stringify(["node", selected.node.id, Math.floor(selected.node.amount), world.structures.length]);

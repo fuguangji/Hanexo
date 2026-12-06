@@ -360,12 +360,12 @@ function findFormationSlot(world, x, y, unitId, claimed) {
 }
 
 export function setBuildingPlacement(world, type) {
-  return Boolean(BUILDING_DEFINITIONS[type] && type !== "hq");
+  return Boolean(BUILDING_DEFINITIONS[type] && type !== "hq" && !BUILDING_DEFINITIONS[type].hidden);
 }
 
 export function checkBuild(world, type, x, y, owner = "player", hqId = null) {
   const definition = BUILDING_DEFINITIONS[type];
-  if (!definition || type === "hq" || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
+  if (!definition || type === "hq" || definition.hidden || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
   if (owner === "player" && !isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
   ensureChunkAt(world, x, y);
   if (!isWalkable(world, x, y, null) || world.resourceNodes.some(node => node.x === x && node.y === y)) {
@@ -418,7 +418,7 @@ function findNearbyDeposit(world, deposit, x, y) {
 /** 選擇礦井／煉礦場要開採的資源。 */
 export function setBuildingOutput(world, buildingId, resource) {
   const building = world.structures.find(item => item.id === buildingId && (item.owner === "player" || item.owner === "enemy"));
-  const outputs = building && BUILDING_DEFINITIONS[building.type].extractor?.outputs;
+  const outputs = building && BUILDING_DEFINITIONS[building.type]?.extractor?.outputs;
   if (!outputs || !(resource in outputs)) return { ok: false, reason: "此建築無法開採該資源。" };
   const previous = building.output;
   building.output = resource;
@@ -1019,7 +1019,7 @@ function advanceStations(world) {
 function advanceProduction(world, dt) {
   for (const building of world.structures) {
     if (!building.recipes.length || !OWNERS.includes(building.owner)) continue;
-    const powerNeeded = BUILDING_DEFINITIONS[building.type].power > 0;
+    const powerNeeded = BUILDING_DEFINITIONS[building.type]?.power > 0;
     const satisfaction = world.powers[building.owner].satisfaction;
     for (const job of building.jobs) {
       const recipe = RECIPES[job.recipeId];
@@ -1154,7 +1154,7 @@ export function getExtractionInfo(world, building) {
   const definition = BUILDING_DEFINITIONS[building.type];
   const extractor = definition?.extractor;
   if (!extractor) return null;
-  const satisfaction = definition.power ? world.powers[building.owner].satisfaction : 1;
+  const satisfaction = definition.power ? (world.powers[building.owner]?.satisfaction ?? 1) : 1;
   const multiplier = extractor.outputs[building.output] ?? 1;
   const quality = building.quality || 1;
   const perSecond = building.blockedReason ? 0 : EXTRACT_RATE * multiplier * quality * satisfaction;
