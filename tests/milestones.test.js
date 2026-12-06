@@ -11,6 +11,7 @@ import { UNIT_TYPES, createUnit, damageEntity, destroyBuilding, launchSortie, se
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
 import { iconNames } from "../src/ui/icons.js";
+import { findPath } from "../src/simulation/pathfinding.js";
 import { createSfxEngine } from "../src/audio/sfx.js";
 import {
   serializeWorld, deserializeWorld, saveGameToStorage, loadGameFromStorage, listSaveSlots, deleteSaveFromStorage
@@ -415,4 +416,49 @@ test("Polish fixes: fog selection mask, AI wall-breaking, per-HQ multi-base plan
   const restored = deserializeWorld(serializeWorld(world));
   assert.equal(restored.sandboxContinue, true);
   assert.equal(restored.winner, "player");
+});
+
+test("Bugfix regressions: output switch migrates route, bounded unreachable findPath & squad corridor queue", () => {
+  const world = rich();
+  const hq = getHQ(world);
+
+  // 1. Switching extractor output migrates existing autoRoute cleanly
+  const mine = buildAt(world, "commonMine", 10, 10).building;
+  setBuildingOutput(world, mine.id, "wood");
+  assert.equal(enableDefaultAutoRoute(world, mine.id).ok, true);
+  assert.equal(world.autoRoutes.some(r => r.fromId === mine.id && r.toId === hq.id && r.resource === "wood"), true);
+  assert.equal(setBuildingOutput(world, mine.id, "oil").ok, true);
+  assert.equal(world.autoRoutes.some(r => r.fromId === mine.id && r.toId === hq.id && r.resource === "oil"), true);
+  assert.equal(world.autoRoutes.some(r => r.fromId === mine.id && r.toId === hq.id && r.resource === "wood"), false);
+
+  // 2. Completely walled-in unreachable target returns [] without generating dozens of outer chunks
+  const room = createWorld({ infinite: true });
+  unlockAllTech(room);
+  const rhq = getHQ(room);
+  rhq.capacity = 1e9;
+  for (const r of Object.keys(RESOURCE_DEFINITIONS)) rhq.inventory[r] = 5000;
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== 2) continue;
+      buildAt(room, "wall", 12 + dx, 12 + dy);
+    }
+  }
+  const chunksBefore = room.chunks.size;
+  assert.deepEqual(findPath(room, { x: 8, y: 12 }, { x: 12, y: 12 }), []);
+  assert.ok(room.chunks.size - chunksBefore <= 25, `chunk expansion stayed bounded (${room.chunks.size - chunksBefore})`);
+
+  // 3. Two units marching through a 1-tile corridor wait smoothly without dropping path
+  const corridor = createWorld();
+  unlockAllTech(corridor);
+  corridor.units = [];
+  for (let x = 8; x <= 14; x++) {
+    corridor.cells[9][x].blocked = true;
+    corridor.cells[11][x].blocked = true;
+  }
+  const lead = createUnit("q-lead", "領隊", 9, 10, "player");
+  const tail = createUnit("q-tail", "隨隊", 8, 10, "player");
+  corridor.units.push(lead, tail);
+  assert.equal(issueMove(corridor, [lead.id, tail.id], 13, 10), true);
+  run(corridor, 6);
+  assert.ok(lead.x >= 12 && tail.x >= 11, `both units cleared corridor cleanly (${lead.x}, ${tail.x})`);
 });

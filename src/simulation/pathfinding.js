@@ -42,9 +42,15 @@ class MinHeap {
 }
 
 export function findPath(world, start, goal, options = {}) {
-  const { ignoreUnits = false, blockedGoal = false, maxVisited = 50000 } = options;
+  const { ignoreUnits = false, blockedGoal = false, maxVisited = 4500 } = options;
   if (!inside(world, goal.x, goal.y) || !isWalkable(world, goal.x, goal.y, ignoreUnits, blockedGoal)) return [];
   if (start.x === goal.x && start.y === goal.y) return [];
+  // 限制單次 A* 外擴半徑，避免無限地圖在目標完全封閉時向外擴張數十個區塊造成卡頓。
+  const detourPad = 32;
+  const minX = Math.min(start.x, goal.x) - detourPad;
+  const maxX = Math.max(start.x, goal.x) + detourPad;
+  const minY = Math.min(start.y, goal.y) - detourPad;
+  const maxY = Math.max(start.y, goal.y) + detourPad;
 
   const open = new MinHeap();
   open.push({ x: start.x, y: start.y, g: 0, f: heuristic(start, goal), parent: null });
@@ -67,6 +73,7 @@ export function findPath(world, start, goal, options = {}) {
 
     for (const direction of DIRECTIONS) {
       const x = current.x + direction.x, y = current.y + direction.y;
+      if (x < minX || x > maxX || y < minY || y > maxY) continue;
       if (!inside(world, x, y) || !isWalkable(world, x, y, ignoreUnits, blockedGoal)) continue;
       const key = keyOf(x, y);
       if (closed.has(key)) continue;

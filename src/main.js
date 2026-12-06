@@ -226,7 +226,7 @@ function startGame({ tutorial = false, multiEnemy = false, loadedWorld = null } 
     handlers: {
       onTap: (x, y, additive) => handleTap(x, y, additive),
       onBoxSelect: (rect, additive) => handleBoxSelect(rect, additive),
-      onCommand: (x, y) => handleCommand(x, y),
+      onCommand: (x, y, options) => handleCommand(x, y, options),
       onHover: (x, y) => handleHover(x, y),
       onViewChange: onUserView
     }
@@ -393,8 +393,20 @@ function handleBoxSelect(rect, additive) {
   syncTutorial();
 }
 
-function handleCommand(clientX, clientY) {
+function handleCommand(clientX, clientY, options = {}) {
   if (!world || world.winner) return;
+  if (options.cancel && (sortieTarget || buildMode)) {
+    if (sortieTarget) {
+      sortieTarget = null;
+      updateControls();
+      showNotice("已取消空襲指定。");
+    } else if (buildMode) {
+      setBuildMode(null);
+      showNotice("已取消建造模式。");
+    }
+    renderer.invalidate();
+    return;
+  }
   if (dispatchSortieAt(clientX, clientY)) return;
   if (buildMode) { placeBuilding(clientX, clientY); return; }
   if (!world.selectedUnitIds.length) { showNotice("請先選取單位。"); return; }

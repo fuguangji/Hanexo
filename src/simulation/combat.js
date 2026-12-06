@@ -593,7 +593,7 @@ export function advanceTraining(world, dt) {
 }
 
 function freeSpotNear(world, origin) {
-  for (let radius = 1; radius <= 4; radius++) {
+  for (let radius = 1; radius <= 8; radius++) {
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;

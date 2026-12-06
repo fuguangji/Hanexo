@@ -49,10 +49,13 @@ export function createInspector({ root, card, title, transferSection, transferFo
     if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0, unit.scout?.phase || null])]);
     if (selected.building) {
       const b = selected.building;
-      return JSON.stringify(["building", b.id, b.level, b.quality, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
+      const invSig = Object.entries(b.inventory || {})
+        .map(([k, v]) => [k, v > 0 && v < 1 ? 0.1 : Math.floor(v)])
+        .sort(([a], [c]) => a.localeCompare(c));
+      return JSON.stringify(["building", b.id, b.level, b.quality, invSig, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
         b.training && [b.training.kind, Math.floor(b.training.progress)], b.autoTrain || null,
         b.cd > 0, Math.round(b.load * 100), world.powers[b.owner].satisfaction.toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
-        (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length]);
+        (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.resource, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length]);
     }
     if (selected.node) return JSON.stringify(["node", selected.node.id, Math.floor(selected.node.amount), world.structures.length]);
     return JSON.stringify(["tile", selected.tile.x, selected.tile.y, world.structures.length]);
@@ -108,20 +111,40 @@ export function createInspector({ root, card, title, transferSection, transferFo
   }
 
   // ---------- 物資調撥 ----------
+  function transferSigOf(world, source, destinations) {
+    return JSON.stringify([
+      source.id,
+      destinations.map(d => [d.id, d.label]),
+      Object.entries(source.inventory || {})
+        .map(([k, v]) => [k, v > 0 && v < 1 ? 0.1 : Math.floor(v)])
+        .sort(([a], [b]) => a.localeCompare(b)),
+      (world.autoRoutes || [])
+        .filter(r => r.fromId === source.id || r.toId === source.id)
+        .map(r => [r.id, r.resource, r.toId, r.status, Boolean(r.paused), Boolean(r.air)])
+    ]);
+  }
+
   function refreshTransfer(world, source, force) {
     const destinations = world.structures.filter(item => item.owner === "player" && item.id !== source.id && item.hp > 0);
     if (!destinations.length) { transferSection.hidden = true; return; }
     transferSection.hidden = false;
-    if (!force && transferForm.dataset.source === source.id && transferForm.dataset.count === String(destinations.length)
-      && (transferForm.contains(document.activeElement))) return;
-    renderTransfer(world, source, destinations);
+    const sig = transferSigOf(world, source, destinations);
+    if (!force && transferForm.dataset.source === source.id) {
+      if (transferForm.dataset.sig === sig || transferForm.contains(document.activeElement)) return;
+    }
+    renderTransfer(world, source, destinations, sig);
   }
 
-  function renderTransfer(world, source, destinations) {
+  function renderTransfer(world, source, destinations, sig) {
     const resources = getResourceDefinitions();
+    const sameSource = transferForm.dataset.source === source.id;
+    const prevTo = sameSource ? transferForm.querySelector('select[aria-label="目的地"]')?.value : null;
+    const prevWhat = sameSource ? transferForm.querySelector('select[aria-label="資源"]')?.value : null;
+    const prevAmount = sameSource ? transferForm.querySelector('input[aria-label="數量"]')?.value : null;
     transferForm.replaceChildren();
     transferForm.dataset.source = source.id;
     transferForm.dataset.count = String(destinations.length);
+    transferForm.dataset.sig = sig || "";
     const to = el("select", "field-control");
     to.setAttribute("aria-label", "目的地");
     to.title = "目的地";
@@ -130,6 +153,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
       option.value = destination.id;
       to.append(option);
     }
+    if (prevTo && destinations.some(d => d.id === prevTo)) to.value = prevTo;
     const what = el("select", "field-control");
     what.setAttribute("aria-label", "資源");
     const amount = el("input", "field-control");
@@ -147,7 +171,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
     autoBtn.title = "建立自動物流路線（定期補貨）";
     autoBtn.append(icon("route", 18));
 
-    const fill = () => {
+    const fill = (preserve = false) => {
       const destination = destinations.find(item => item.id === to.value);
       const available = Object.entries(source.inventory).filter(([, value]) => value >= 1).map(([resource]) => resource);
       const acceptableAll = Object.keys(resources).filter(resource => destination && acceptsResource(world, destination.type, resource));
@@ -160,12 +184,17 @@ export function createInspector({ root, card, title, transferSection, transferFo
         option.value = resource;
         what.append(option);
       }
+      if (preserve && prevWhat && routeOptions.includes(prevWhat)) what.value = prevWhat;
       submit.disabled = !usable.length;
       submit.title = usable.length ? "建立單次調撥" : "來源目前無可調撥庫存（仍可設自動路線）";
       autoBtn.disabled = !what.options.length;
-      amount.value = usable.length ? String(Math.min(10, Math.floor(source.inventory[what.value] || 1))) : "10";
+      if (preserve && prevAmount && Number(prevAmount) >= 1) {
+        amount.value = prevAmount;
+      } else {
+        amount.value = usable.length ? String(Math.min(10, Math.floor(source.inventory[what.value] || 1))) : "10";
+      }
     };
-    to.addEventListener("change", fill);
+    to.addEventListener("change", () => fill(false));
     what.addEventListener("change", () => {
       const have = Math.floor(source.inventory[what.value] || 0);
       amount.value = have >= 1 ? String(Math.min(10, have)) : "10";
@@ -204,7 +233,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
       actions.append(autoSupplyBtn);
     }
     transferForm.append(icon("transfer", 16), to, what, actions);
-    fill();
+    fill(true);
 
     const activeRoutes = (world.autoRoutes || []).filter(r => r.fromId === source.id || r.toId === source.id);
     if (activeRoutes.length) {

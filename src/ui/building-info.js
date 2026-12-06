@@ -266,14 +266,18 @@ function renderWeapons(ctx, world, building) {
 function renderFactory(ctx, building) {
   const { root, notify, onWorldChange, refresh } = ctx;
   const recipes = getRecipeDefinitions();
+  const resources = getResourceDefinitions();
   const act = fn => () => { fn(); onWorldChange(); refresh(true); };
   for (const job of building.jobs) {
     const recipe = recipes[job.recipeId];
     if (!recipe) continue;
     const row = el("div", "job-row");
     const info = el("div", "job-info");
+    const need = Object.entries(recipe.inputs || {})
+      .map(([res, qty]) => `${resources[res]?.label || res}×${qty}`)
+      .join(" + ");
     info.append(el("strong", "", recipe.label));
-    info.append(el("small", "", `${job.allocation}% · ${JOB_STATES[job.state] || job.state} · ${Math.floor(job.progress / recipe.duration * 100)}%`));
+    info.append(el("small", "", `${job.allocation}% · ${JOB_STATES[job.state] || job.state} · ${Math.floor(job.progress / recipe.duration * 100)}%${need ? ` · 需 ${need}` : ""}`));
     const controls = el("div", "job-controls");
     const minus = iconButton("minus", `降低${recipe.label}產能`, "tiny-button");
     const plus = iconButton("plus", `提高${recipe.label}產能`, "tiny-button");

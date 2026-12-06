@@ -420,8 +420,26 @@ export function setBuildingOutput(world, buildingId, resource) {
   const building = world.structures.find(item => item.id === buildingId && (item.owner === "player" || item.owner === "enemy"));
   const outputs = building && BUILDING_DEFINITIONS[building.type].extractor?.outputs;
   if (!outputs || !(resource in outputs)) return { ok: false, reason: "此建築無法開採該資源。" };
+  const previous = building.output;
   building.output = resource;
   building.extractProgress = 0;
+  if (previous && previous !== resource && Array.isArray(world.autoRoutes)) {
+    const kept = [];
+    for (const route of world.autoRoutes) {
+      if (route.fromId === building.id && route.resource === previous) {
+        const dest = world.structures.find(item => item.id === route.toId && item.hp > 0);
+        const dup = world.autoRoutes.some(other => other !== route && other.fromId === route.fromId && other.toId === route.toId && other.resource === resource);
+        if (dup) continue;
+        if (dest && acceptsResource(viewOf(world, dest), dest.type, resource)) {
+          route.resource = resource;
+          route.status = "運行中";
+          route.cooldown = 0;
+        }
+      }
+      kept.push(route);
+    }
+    world.autoRoutes = kept;
+  }
   return { ok: true };
 }
 
@@ -833,18 +851,29 @@ function advanceUnits(world, dt) {
     while (unit.moveProgress >= MOVE_INTERVAL && unit.path.length) {
       unit.moveProgress -= MOVE_INTERVAL;
       const next = unit.path[0];
-      const occupied = world.units.some(other => other.id !== unit.id && other.x === next.x && other.y === next.y);
-      if (!isWalkable(world, next.x, next.y, unit.id) || occupied) {
+      const blocker = world.units.find(other => other.id !== unit.id && other.x === next.x && other.y === next.y);
+      if (blocker?.path?.length > 0 && (unit.waitTicks || 0) < 4) {
+        unit.waitTicks = (unit.waitTicks || 0) + 1;
+        break;
+      }
+      if (!isWalkable(world, next.x, next.y, unit.id) || blocker) {
         const destination = unit.path[unit.path.length - 1];
         const replacement = findPath(world, unit, destination);
         if (!replacement.length) {
+          if (blocker && (unit.waitTicks || 0) < 8 && findPath(world, unit, destination, { ignoreUnits: true }).length) {
+            unit.waitTicks = (unit.waitTicks || 0) + 1;
+            break;
+          }
           unit.path = [];
+          unit.waitTicks = 0;
           unit.state = "idle";
           break;
         }
+        unit.waitTicks = 0;
         unit.path = replacement;
         continue;
       }
+      unit.waitTicks = 0;
       unit.x = next.x;
       unit.y = next.y;
       unit.path.shift();
