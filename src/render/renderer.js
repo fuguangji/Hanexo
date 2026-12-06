@@ -263,12 +263,36 @@ export function createRenderer(canvas) {
         : structure.owner === "rival" ? PALETTE.rival
         : structure.owner === "enemy" ? PALETTE.enemy : PALETTE.neutral;
       drawStructure(ctx, structure, geometryOf(structure.x, structure.y), ownerColor, world.selectedBuildingId === structure.id, quality);
+      if ((structure.shield || 0) > 0 && tile >= 12) {
+        const g = geometryOf(structure.x, structure.y);
+        ctx.strokeStyle = "rgba(110, 232, 255, 0.72)";
+        ctx.lineWidth = Math.max(1.2, tile * 0.055);
+        ctx.strokeRect(g.cx - tile * 0.45, g.cy - tile * 0.45, tile * 0.9, tile * 0.9);
+      }
+      if (structure.type === "shieldGen" && !structure.blockedReason) {
+        const radius = (definition?.shield?.radius || 4) + ((structure.level || 1) - 1) * 0.6;
+        const g = geometryOf(structure.x, structure.y);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(g.cx, g.cy, radius * tile, 0, Math.PI * 2);
+        ctx.fillStyle = structure.owner === "enemy" ? "rgba(224, 98, 74, 0.05)" : structure.owner === "rival" ? "rgba(181, 126, 220, 0.06)" : "rgba(96, 226, 255, 0.075)";
+        ctx.fill();
+        ctx.setLineDash([tile * 0.2, tile * 0.14]);
+        ctx.strokeStyle = structure.owner === "enemy" ? "rgba(224, 130, 110, 0.42)" : structure.owner === "rival" ? "rgba(195, 148, 235, 0.45)" : "rgba(110, 232, 255, 0.48)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.restore();
+      }
     }
     drawStationRange(world, tile);
     const selected = new Set(world.selectedUnitIds);
     for (const structure of world.structures) {
-      if (structure.hp < structure.maxHp && visible(structure.x, structure.y) && structureSeen(structure)) {
+      if (!visible(structure.x, structure.y) || !structureSeen(structure)) continue;
+      if (structure.hp < structure.maxHp) {
         drawHealthBar(structure.x, structure.y, structure.hp / structure.maxHp, tile, 0.9);
+      }
+      if ((structure.maxShield || 0) > 0 && (structure.shield || 0) > 0) {
+        drawShieldBar(structure.x, structure.y - 0.14, structure.shield / structure.maxShield, tile, 0.9);
       }
     }
     for (const unit of world.units) {
@@ -349,6 +373,15 @@ export function createRenderer(canvas) {
     ctx.fillStyle = valid ? "rgba(143, 227, 160, .28)" : "rgba(214, 90, 70, .32)";
     ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile, tile);
     drawCellOutline(x, y, tile, valid ? "#8fe3a0" : "#e0624a");
+    if (BUILDING_DEFINITIONS[type]?.shield?.radius) {
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = "rgba(110, 232, 255, .75)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(camera.x + (x + 0.5) * tile, camera.y + (y + 0.5) * tile, BUILDING_DEFINITIONS[type].shield.radius * tile, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
     if (BUILDING_DEFINITIONS[type]?.extractor?.kind === "deposit") {
       ctx.setLineDash([4, 4]);
       ctx.strokeStyle = "rgba(226, 181, 58, .55)";
@@ -452,6 +485,23 @@ export function createRenderer(canvas) {
       ctx.fillStyle = "#162018";
       ctx.fillRect(cx - s * 0.55, cy - s * 0.16, s * 1.1, s * 0.32);
       ctx.fillRect(cx - s * 0.16, cy - s * 0.55, s * 0.32, s * 1.1);
+    } else if (kind === "guardian") {
+      const s = tile * 0.31 * scale;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : baseFill;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // 前弧重裝護盾板
+      ctx.strokeStyle = "#8fe8ff";
+      ctx.lineWidth = Math.max(2.5, tile * 0.13);
+      ctx.beginPath();
+      ctx.arc(s * 0.15, 0, s * 0.95, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.stroke();
+      ctx.restore();
     } else if (kind === "combatRobot") {
       const s = tile * 0.34 * scale;
       ctx.save();
@@ -479,6 +529,13 @@ export function createRenderer(canvas) {
       ctx.arc(cx, cy, tile * 0.45, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if ((unit.shield || 0) > 0 && tile >= 12) {
+      ctx.strokeStyle = "rgba(110, 232, 255, .82)";
+      ctx.lineWidth = Math.max(1.2, tile * 0.055);
+      ctx.beginPath();
+      ctx.arc(cx, cy, tile * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (selected && unit.targetId) {
       ctx.strokeStyle = "rgba(224, 98, 74, .75)";
       ctx.lineWidth = 1.5;
@@ -487,6 +544,7 @@ export function createRenderer(canvas) {
       ctx.stroke();
     }
     if (unit.hp < unit.maxHp) drawHealthBar(vx, vy + 0.15, unit.hp / unit.maxHp, tile, 0.7);
+    if ((unit.maxShield || 0) > 0 && (unit.shield || 0) > 0) drawShieldBar(vx, vy + 0.02, unit.shield / unit.maxShield, tile, 0.7);
   }
 
   function drawHealthBar(cellX, cellY, ratio, tile, width) {
@@ -498,6 +556,17 @@ export function createRenderer(canvas) {
     ctx.fillRect(x, y, w, Math.max(3, tile * 0.09));
     ctx.fillStyle = ratio > 0.5 ? "#6fcf7f" : ratio > 0.25 ? "#e2b53a" : "#d9503a";
     ctx.fillRect(x, y, w * Math.max(0, ratio), Math.max(3, tile * 0.09));
+  }
+
+  function drawShieldBar(cellX, cellY, ratio, tile, width) {
+    if (tile < 12) return;
+    const w = tile * width;
+    const x = camera.x + (cellX + 0.5) * tile - w / 2;
+    const y = camera.y + cellY * tile - Math.max(3, tile * 0.1);
+    ctx.fillStyle = "rgba(8, 22, 28, .72)";
+    ctx.fillRect(x, y, w, Math.max(2.5, tile * 0.075));
+    ctx.fillStyle = "#6be8ff";
+    ctx.fillRect(x, y, w * Math.max(0, Math.min(1, ratio)), Math.max(2.5, tile * 0.075));
   }
 
   const EFFECT_COLORS = { unit: "#ffe9a8", artillery: "#ff9d42", repair: "#6fcf7f", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a", aaTower: "#ff6b4a", jet: "#a8c8e8", bomber: "#f0b050", highAltFighter: "#d0e8ff" };
@@ -671,6 +740,7 @@ export function createRenderer(canvas) {
       nuclearPlant: { r: 1.75, inner: "rgba(130, 240, 165, 0.24)", activeOnly: true },
       researchLab:  { r: 1.2,  inner: "rgba(128, 225, 195, 0.18)", activeOnly: false },
       empGun:       { r: 1.25, inner: "rgba(195, 160, 255, 0.2)",  activeOnly: false },
+      shieldGen:    { r: 1.5,  inner: "rgba(96, 226, 255, 0.22)",  activeOnly: true },
       hq:           { r: 1.35, inner: "rgba(240, 190, 95, 0.12)",  activeOnly: false }
     };
     for (const s of world.structures) {

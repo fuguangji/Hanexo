@@ -128,6 +128,12 @@ const RAW_DEFINITIONS = {
     ] }
   }),
   aaTower: station("防空塔", "防", "#e0836a", { stone: 40, copper: 20, steel: 30 }, ["missile"], { range: 9, look: "aa", note: "消耗防空導彈攔截敵方空中單位。" }),
+  shieldGen: {
+    label: "防護罩產生器", glyph: "罩", color: "#5ec8e8", cost: { stone: 40, copper: 30, steel: 30 },
+    capacity: 50, size: 1, power: 6, look: "shield", category: "defense", hp: 260, armor: 2,
+    shield: { radius: 4, maxBuildingShield: 140, maxUnitShield: 75, regenPerSec: 8 },
+    note: "耗電並向周圍 4 格投射能量防護罩，為友方建築與單位吸收傷害並自動回充。"
+  },
   airfield: station("機場", "機", "#a8c8e8", { stone: 100, iron: 40, copper: 20, steel: 60 }, ["jet", "bomber", "highAltFighter", "recon", "shuttle"], { range: 12, look: "airfield", aircraft: true, capacity: 200, note: "停放各類飛機並補給油料或彈藥以執行出擊。" })
 };
 

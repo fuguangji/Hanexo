@@ -189,7 +189,11 @@ function makeBuilding(id, type, owner, x, y, inventory = {}, customLabel = null)
     reservedIncoming: 0, jobs: [], recipes: definition.recipes || [], productionCapacity: definition.productionCapacity || 0,
     output: definition.extractor ? Object.keys(definition.extractor.outputs)[0] : null,
     load: 0, extractProgress: 0, level: 1, quality: 1, blockedReason: null, node: null,
-    hp: buildingMaxHp(type), maxHp: buildingMaxHp(type), cd: 0, training: null
+    hp: buildingMaxHp(type), maxHp: buildingMaxHp(type),
+    shield: definition.shield ? definition.shield.maxBuildingShield : 0,
+    maxShield: definition.shield ? definition.shield.maxBuildingShield : 0,
+    shieldCd: 0,
+    cd: 0, training: null
   };
 }
 
@@ -359,6 +363,7 @@ export function issueMove(world, unitIds, x, y, options = {}) {
   const claimed = new Set();
   for (const unit of units) {
     unit.scout = null;
+    unit.guardTargetId = null;
     if (targetEntity) {
       unit.targetId = targetEntity.id;
       unit.attackMove = false;
@@ -912,6 +917,24 @@ function advanceUnits(world, dt) {
         }
       }
     }
+    // 護衛兵自動衝鋒攔截 12 格內逼近敵軍
+    if (unit.guardTargetId && !world.units.some(u => u.id === unit.guardTargetId && u.hp > 0)) {
+      unit.guardTargetId = null;
+    }
+    if (unit.autoGuard && unit.kind === "guardian" && !unit.path.length && !unit.targetId && !unit.attackMove && !(unit.repathCd > 0)) {
+      const threat = world.units
+        .filter(u => isHostile(unit.owner, u.owner) && u.hp > 0 && Math.hypot(u.x - unit.x, u.y - unit.y) <= 12)
+        .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
+      if (threat && Math.hypot(threat.x - unit.x, threat.y - unit.y) > (unit.range || 2.8) + 1e-9) {
+        const spot = approachSpot(world, unit, threat) || findFormationSlot(world, threat.x, threat.y, unit.id, new Set());
+        const p = spot ? findPath(world, unit, spot) : [];
+        if (p.length) {
+          unit.guardTargetId = threat.id;
+          unit.path = p;
+          unit.state = "moving";
+        } else unit.repathCd = 0.8;
+      }
+    }
     if (unit.targetId) {
       const tgt = [...world.units, ...world.structures].find(e => e.id === unit.targetId && e.hp > 0);
       if (!tgt) {
@@ -1013,6 +1036,7 @@ function powerDemand(world, building, definition) {
     return factor > 0 ? factor : 0;
   }
   if (!definition?.power) return 0;
+  if (definition.shield) return definition.power * powerFactor(viewOf(world, building), building.type);
   const extractor = definition.extractor;
   if (extractor) {
     if (extractor.kind === "deposit" && !resolveNode(world, building, extractor.deposit)) return 0;

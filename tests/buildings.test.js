@@ -34,7 +34,7 @@ const powerPlant = (world, oil = 5000) => { const plant = placeNextFree(world, "
 const EXPECTED_LABELS = [
   "普通礦井", "普通金屬礦井", "煉礦場", "火力發電廠", "核電站", "普通煉鋼廠", "兵工廠", "製箭工廠", "彈藥工廠", "電池工廠", "冷凍工廠",
   "防空導彈工廠", "鈾彈工廠", "普通噴射戰鬥機工廠", "核武工廠", "轟炸機工廠", "核能研究室", "空戰導彈工廠", "高科技戰機工廠",
-  "偵察機工廠", "合金工廠", "火焰噴射器", "電池發射器", "鐵刺城牆", "防禦城牆", "EMP機", "槍砲", "弩", "防空塔", "機場"
+  "偵察機工廠", "合金工廠", "火焰噴射器", "電池發射器", "鐵刺城牆", "防禦城牆", "EMP機", "槍砲", "弩", "防空塔", "防護罩產生器", "機場"
 ];
 
 test("every building in the design table exists and has a category", () => {
@@ -42,7 +42,7 @@ test("every building in the design table exists and has a category", () => {
   for (const label of EXPECTED_LABELS) assert.ok(labels.has(label), `missing building: ${label}`);
   const categories = new Set(BUILDING_CATEGORIES.map(item => item.id));
   for (const type of BUILDING_ORDER) assert.ok(categories.has(BUILDING_DEFINITIONS[type].category), `${type} has an unknown category`);
-  assert.equal(BUILDING_ORDER.length, EXPECTED_LABELS.length + 1, "30 table/barracks/wall buildings plus the warehouse");
+  assert.equal(BUILDING_ORDER.length, EXPECTED_LABELS.length + 1, "31 table/barracks/wall/shield buildings plus the warehouse");
 });
 
 test("all definitions reference known resources and recipes", () => {

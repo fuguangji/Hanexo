@@ -35,6 +35,9 @@ export function renderBuildingInfo(ctx, world, building) {
   meter.append(fill);
   root.append(stat("storage", `${used} / ${building.capacity}`, "庫存"), meter);
   root.append(stat("hammer", `Q ${building.quality.toFixed(2)}　HP ${Math.ceil(building.hp)} / ${building.maxHp}`, "品質與耐久"));
+  if ((building.maxShield || 0) > 0) {
+    root.append(stat("defense", `護盾 ${Math.ceil(building.shield || 0)} / ${building.maxShield}`, "能量防護罩"));
+  }
 
   const entries = Object.entries(building.inventory).filter(([, amount]) => amount > 0.001);
   if (entries.length) {
@@ -301,6 +304,10 @@ function renderBuildingRole(ctx, world, building) {
     root.append(stat("power", `${power} · ${Math.round(sat * 100)}%`, "用電 · 電網滿足率"));
   }
   if (definition.station || definition.weapons) renderWeapons(ctx, world, building);
+  if (definition.shield) {
+    const r = (definition.shield.radius + ((building.level || 1) - 1) * 0.6).toFixed(1);
+    root.append(stat("defense", `力場半徑 ${r} 格 · 建築護盾 ${building.maxShield || definition.shield.maxBuildingShield}`, "防護罩力場"));
+  }
   if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));
 }
 

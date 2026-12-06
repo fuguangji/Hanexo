@@ -331,12 +331,12 @@ test("Barracks & Balance: barracks parallel fast training, auto-train loop, and 
   run(world, 10);
   assert.ok(unitCount(world, "player") >= startCount + 3, "parallel HQ + barracks + auto-train produces rapidly");
 
-  // AI wave starts gentler at 300s and caps early standing army
+  // AI now ramps faster with balanced standard timing (~170s first wave)
   const aiWorld = createWorld({ enemyAI: true });
-  assert.ok(aiWorld.ai.waveTimer >= 300);
-  run(aiWorld, 260);
-  assert.equal(aiWorld.ai.wave, 0, "enemy first wave waits until after 300s");
-  assert.ok(unitCount(aiWorld, "enemy") <= 4, "enemy early army stays modest");
+  assert.ok(aiWorld.ai.waveTimer <= 180 && aiWorld.ai.waveTimer >= 120);
+  run(aiWorld, 110);
+  assert.equal(aiWorld.ai.wave, 0, "enemy first wave prepares economy before launching");
+  assert.ok(unitCount(aiWorld, "enemy") <= 6, "enemy early standing cap remains capped");
 });
 
 test("Walls, Signal Scout, Engineer/Combat Robots & Multi-Enemy Campaign Mode", () => {
@@ -673,4 +673,58 @@ test("Custom seeds, AI difficulty presets, unit control groups & minimap FoW fil
   const markers = collectMinimapMarkers(cgWorld);
   assert.equal(markers.units.some(u => u.id === "fog-e1"), false, "minimap hides enemy units inside fog of war");
   assert.equal(markers.structures.some(s => s.id === "hq-enemy"), false, "minimap hides unscouted enemy HQ");
+});
+
+test("Energy Shields, Guardian auto-intercept units & smarter aggressive AI", () => {
+  const world = rich();
+  const hq = getHQ(world);
+
+  // 1. Shield generator powers up nearby buildings & absorbs damage before HP
+  const powerPlant = buildAt(world, "thermalPlant", 7, 13).building;
+  assert.ok(powerPlant, "thermalPlant built cleanly");
+  powerPlant.inventory.oil = 200;
+  const wall = buildAt(world, "wall", 10, 13).building;
+  const gen = buildAt(world, "shieldGen", 8, 13).building;
+  assert.ok(gen && wall, "shieldGen and wall built cleanly");
+  assert.ok(gen.maxShield > 0 && gen.shield > 0);
+  run(world, 5);
+  assert.ok(wall.maxShield > 0 && wall.shield >= 35, "shieldGen projects energy shield onto nearby wall");
+  const wallHpBefore = wall.hp;
+  damageEntity(world, wall, 30, 5, "enemy");
+  assert.equal(wall.hp, wallHpBefore, "energy shield fully absorbs hit even against high pierce");
+  assert.ok(wall.shield < wall.maxShield);
+
+  // Shield recharges after cooldown expires
+  const depletedShield = wall.shield;
+  run(world, 6);
+  assert.ok(wall.shield > depletedShield, "shield recharges once combat cooldown passes");
+
+  // 2. Guardian unit automatically charges to intercept approaching enemies within 12 tiles
+  const guard = createUnit("g-1", "護衛兵", 14, 16, "player", "guardian");
+  const enemyRaider = createUnit("e-1", "敵襲", 22, 16, "enemy", "infantry");
+  world.units.push(guard, enemyRaider);
+  run(world, 2.5);
+  assert.ok(guard.x > 14, `guardian automatically charges east toward intruder (x=${guard.x})`);
+  assert.ok(guard.maxShield >= 90, "guardian carries personal energy shield");
+
+  // 3. Smarter AI expands power grid, builds barracks early & defends outer mines
+  const smartAi = createWorld({ enemyAI: true, difficulty: "hard" });
+  run(smartAi, 150);
+  const aiStructs = smartAi.structures.filter(s => s.owner === "enemy" && s.hp > 0);
+  assert.ok(aiStructs.some(s => s.type === "barracks"), "hard AI builds barracks promptly");
+  assert.ok(smartAi.powers.enemy.capacity >= 12, "AI sustains active power grid");
+  assert.ok(smartAi.ai.wave >= 1, "hard AI launches first attack wave within 150s");
+
+  // Outer building threat triggers defense response beyond HQ 12-tile radius
+  const defWorld = createWorld({ enemyAI: true });
+  const outer = buildAt(defWorld, "commonMine", 28, 16, "enemy", "hq-enemy").building;
+  assert.ok(outer, "outer enemy building placed");
+  const startDefX = outer.x + 1;
+  const defender = createUnit("ai-guard", "敵衛", startDefX, outer.y, "enemy", "infantry");
+  const flanker = createUnit("p-flank", "騷擾", outer.x - 5, outer.y, "player", "infantry");
+  defWorld.units.push(defender, flanker);
+  defWorld.ai.timer = 1.95;
+  run(defWorld, 3);
+  assert.ok(defender.x < startDefX || defender.path.length > 0 || defender.targetId === flanker.id || flanker.hp < flanker.maxHp,
+    "AI responds to threats against outer structures, not just HQ");
 });

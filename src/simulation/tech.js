@@ -21,7 +21,7 @@ export const TECH_NODES = [
   { id: "copper", label: "銅（彈藥）", requires: ["iron"], cost: { stone: 80, iron: 30 }, unlocks: ["ammoFactory", "gunTurret"], note: "子彈與槍砲。" },
   { id: "steel", label: "鋼", requires: ["copper"], cost: { iron: 60, copper: 30 }, unlocks: ["steelworks"], note: "煉鋼；多數進階建築的基礎。" },
   { id: "cooling", label: "鎢・冷凍技術", requires: ["steel"], cost: { iron: 60, copper: 40, steel: 20 }, unlocks: ["refinery", "coolantFactory", "alloyFactory", "razorWire"], note: "稀有金屬、冷凍劑與合金。" },
-  { id: "battery", label: "電池・固態汽油", requires: ["steel"], cost: { copper: 50, steel: 30 }, unlocks: ["batteryFactory", "batteryLauncher", "empGun"], note: "電池與電能武器（亦解鎖戰鬥機器人）。" },
+  { id: "battery", label: "電池・固態汽油", requires: ["steel"], cost: { copper: 50, steel: 30 }, unlocks: ["batteryFactory", "batteryLauncher", "empGun", "shieldGen"], note: "電池、電能武器與防護罩產生器（亦解鎖戰鬥機器人）。" },
   { id: "missile", label: "導彈", requires: ["cooling", "battery"], cost: { copper: 60, steel: 60 }, unlocks: ["samFactory", "aaTower"], note: "需要冷凍技術與電池兩條支線。" },
   { id: "research", label: "鈾（研究）", requires: ["missile"], cost: { copper: 50, steel: 70 }, unlocks: ["researchLab"], note: "研究室可把鈾轉成技術點；之後的科技需要技術點。" },
   { id: "nuclear", label: "核能", requires: ["research"], cost: { techPoints: 6, steel: 60 }, unlocks: ["nuclearPlant"], note: "核電站。" },

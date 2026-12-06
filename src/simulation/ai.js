@@ -13,28 +13,28 @@ import {
  * 依實際礦脈自動找點、損毀重建、修護建築、多兵種混編、搶佔中立據點、遇襲回防與集火推進。
  */
 const TICK = 2;
-const FIRST_WAVE = 300;
-const MIN_WAVE_GAP = 65;
+const FIRST_WAVE = 170;
+const MIN_WAVE_GAP = 48;
 const AI_MAX_UPGRADE_LEVEL = 4;
 
 export const AI_DIFFICULTIES = {
-  normal: { label: "標準", stockScale: 1, firstWave: FIRST_WAVE, minWaveGap: MIN_WAVE_GAP, baseWaveGap: 110, extraScale: 1, upgradeTimer: 90, maxLevel: AI_MAX_UPGRADE_LEVEL, capBonus: 0 },
-  hard: { label: "強襲", stockScale: 1.35, firstWave: 245, minWaveGap: 55, baseWaveGap: 92, extraScale: 0.78, upgradeTimer: 65, maxLevel: 5, capBonus: 3 },
-  brutal: { label: "夢魘", stockScale: 1.75, firstWave: 195, minWaveGap: 45, baseWaveGap: 76, extraScale: 0.6, upgradeTimer: 45, maxLevel: 5, capBonus: 6 }
+  normal: { label: "標準", stockScale: 1.15, firstWave: FIRST_WAVE, minWaveGap: MIN_WAVE_GAP, baseWaveGap: 88, extraScale: 0.85, upgradeTimer: 65, maxLevel: AI_MAX_UPGRADE_LEVEL, capBonus: 3 },
+  hard: { label: "強襲", stockScale: 1.45, firstWave: 120, minWaveGap: 38, baseWaveGap: 72, extraScale: 0.65, upgradeTimer: 48, maxLevel: 5, capBonus: 6 },
+  brutal: { label: "夢魘", stockScale: 1.85, firstWave: 85, minWaveGap: 30, baseWaveGap: 60, extraScale: 0.5, upgradeTimer: 35, maxLevel: 5, capBonus: 10 }
 };
 
 export const aiDifficultySpec = difficulty => AI_DIFFICULTIES[difficulty] || AI_DIFFICULTIES.normal;
 
 const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
-  samFactory: ["missile"], jetFactory: ["jet"]
+  batteryFactory: ["batteryCopperIron"], samFactory: ["missile"], jetFactory: ["jet"], bomberFactory: ["bomber"]
 };
 const AMMO_STOCK = {
-  flamethrower: { oil: 20, wood: 12 }, crossbow: { arrow: 30 }, gunTurret: { bullet: 40, steelBullet: 20 },
-  aaTower: { missile: 12 }, airfield: { oil: 10, jet: 3 }
+  flamethrower: { oil: 20, wood: 12 }, crossbow: { arrow: 30 }, gunTurret: { bullet: 40, steelBullet: 24 },
+  empGun: { battery: 12, copper: 16 }, aaTower: { missile: 12 }, airfield: { oil: 12, jet: 3, bomber: 2 }
 };
-const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, missile: 20, jet: 6 };
-const RESERVE = { wood: 40, iron: 15, stone: 40 };
+const PRODUCT_CAP = { arrow: 80, steel: 75, bullet: 110, steelBullet: 70, battery: 45, missile: 24, jet: 6, bomber: 4 };
+const RESERVE = { wood: 35, iron: 15, stone: 35 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function createAIState({ waveOffset = 0, difficulty = "normal" } = {}) {
@@ -130,7 +130,7 @@ function place(world, entry, owner, anchorHq = null) {
 }
 
 function rebuildCoreIfLost(world, ai, owner, primary) {
-  if (ai.planIndex < 4) return false;
+  if (ai.planIndex < 5) return false;
   const owned = world.structures.filter(s => s.owner === owner && s.hp > 0);
   if (!owned.some(s => s.type === "thermalPlant")) {
     return place(world, { type: "thermalPlant", at: [45, 13] }, owner, primary) === "ok";
@@ -141,20 +141,55 @@ function rebuildCoreIfLost(world, ai, owner, primary) {
   if (!owned.some(s => s.type === "commonMine" && s.output === "oil")) {
     return place(world, { type: "commonMine", output: "oil", at: [41, 19] }, owner, primary) === "ok";
   }
-  if (ai.planIndex >= 8 && !owned.some(s => s.type === "barracks")) {
-    return place(world, { type: "barracks", at: [40, 16] }, owner, primary) === "ok";
+  if (!owned.some(s => s.type === "commonMine" && s.output === "stone")) {
+    return place(world, { type: "commonMine", output: "stone", at: [45, 19] }, owner, primary) === "ok";
+  }
+  if (ai.planIndex >= 6 && !owned.some(s => s.type === "barracks")) {
+    return place(world, { type: "barracks", at: [40, 15] }, owner, primary) === "ok";
+  }
+  if (ai.planIndex >= 8 && !owned.some(s => s.type === "metalMine" && s.output === "iron")) {
+    return place(world, { type: "metalMine", output: "iron", at: [34, 13] }, owner, primary) === "ok";
+  }
+  if (ai.planIndex >= 18 && !owned.some(s => s.type === "gunTurret")) {
+    return place(world, { type: "gunTurret", at: [38, 13] }, owner, primary) === "ok";
+  }
+  if (ai.planIndex >= 22 && !owned.some(s => s.type === "shieldGen")) {
+    return place(world, { type: "shieldGen", at: [39, 16] }, owner, primary) === "ok";
   }
   return false;
 }
 
+function needMorePower(world, owner, hqs) {
+  const power = world.powers?.[owner];
+  if (!power) return false;
+  const plants = world.structures.filter(s => s.owner === owner && s.hp > 0 && (s.type === "thermalPlant" || s.type === "nuclearPlant")).length;
+  return plants >= 1 && (power.satisfaction < 0.9 || power.demand >= Math.max(8, power.capacity * 0.85)) && hqs[0] && (hqs[0].inventory.oil || 0) >= 8;
+}
+
 function build(world, ai, owner, primary, hqs) {
   if (rebuildCoreIfLost(world, ai, owner, primary)) return;
+  if (needMorePower(world, owner, hqs) && place(world, { type: "thermalPlant", at: [45, 14] }, owner, primary) === "ok") {
+    return;
+  }
   for (const hq of hqs) {
     if (hq.aiPlanIndex === undefined) hq.aiPlanIndex = hq === primary ? ai.planIndex : 0;
+    if (!Array.isArray(hq.aiDone)) hq.aiDone = [];
+    while (hq.aiPlanIndex < PLAN.length && hq.aiDone.includes(hq.aiPlanIndex)) hq.aiPlanIndex += 1;
     if (hq.aiPlanIndex < PLAN.length) {
       const outcome = place(world, PLAN[hq.aiPlanIndex], owner, hq);
-      if (outcome !== "wait") hq.aiPlanIndex += 1;
-      if (hq === primary) ai.planIndex = hq.aiPlanIndex;
+      if (outcome !== "wait") {
+        hq.aiDone.push(hq.aiPlanIndex);
+        hq.aiPlanIndex += 1;
+      } else {
+        // 避免單一高價建築卡死整條建造佇列：往後偷看買得起的關鍵基建先行落地
+        for (let look = hq.aiPlanIndex + 1; look < Math.min(PLAN.length, hq.aiPlanIndex + 5); look++) {
+          if (hq.aiDone.includes(look)) continue;
+          const peekRes = place(world, PLAN[look], owner, hq);
+          if (peekRes === "ok") { hq.aiDone.push(look); break; }
+          if (peekRes === "skip") hq.aiDone.push(look);
+        }
+      }
+      if (hq === primary) ai.planIndex = Math.max(ai.planIndex, hq.aiPlanIndex);
     } else if (hq === primary && ai.extraTimer <= 0) {
       const entry = EXTRA[ai.extraIndex % EXTRA.length];
       const outcome = place(world, entry, owner, primary);
@@ -196,7 +231,7 @@ function maintainBase(world, ai, owner, hq) {
   const spec = aiDifficultySpec(world.difficulty);
   const maxLevel = Math.max(world.epic ? 5 : AI_MAX_UPGRADE_LEVEL, spec.maxLevel);
   const targets = world.structures
-    .filter(s => s.owner === owner && s.hp > 0 && s.level < maxLevel && ["hq", "aaTower", "gunTurret", "thermalPlant", "barracks"].includes(s.type))
+    .filter(s => s.owner === owner && s.hp > 0 && s.level < maxLevel && ["hq", "shieldGen", "aaTower", "gunTurret", "empGun", "thermalPlant", "barracks"].includes(s.type))
     .sort((a, b) => a.level - b.level);
   for (const target of targets) {
     const cost = getUpgradeCost(target);
@@ -234,9 +269,11 @@ function supply(world, owner, hq) {
         createTransferOrder(world, building.id, hq.id, resource, Math.floor(amount));
       }
     }
+    const isPowerPlant = Boolean(BUILDING_DEFINITIONS[building.type]?.generator);
     for (const [resource, target] of Object.entries(desiredStock(building))) {
       const have = (building.inventory[resource] || 0) + pending(world, building.id, resource);
-      const available = Math.floor((hq.inventory[resource] || 0) - (RESERVE[resource] || 0));
+      const keep = isPowerPlant ? 0 : (RESERVE[resource] || 0);
+      const available = Math.floor((hq.inventory[resource] || 0) - keep);
       if (have >= target * 0.5 || available < 1) continue;
       createTransferOrder(world, hq.id, building.id, resource, Math.min(Math.ceil(target - have), available));
     }
@@ -246,16 +283,31 @@ function supply(world, owner, hq) {
 function chooseUnitKind(world, owner, hq, army) {
   const hasDamaged = world.structures.some(s => s.owner === owner && s.hp > 0 && s.hp < s.maxHp * 0.9);
   const engineers = army.filter(u => u.kind === "engineerBot").length;
-  if (hasDamaged && engineers < 1 && (hq.inventory.wood || 0) >= 25 && (hq.inventory.iron || 0) >= 30) {
+  if ((hasDamaged || army.length >= 6) && engineers < 2 && (hq.inventory.wood || 0) >= 25 && (hq.inventory.iron || 0) >= 30) {
     return "engineerBot";
   }
+  const steel = hq.inventory.steel || 0;
+  const battery = hq.inventory.battery || 0;
   const copper = hq.inventory.copper || 0;
+  const wood = hq.inventory.wood || 0;
+  const iron = hq.inventory.iron || 0;
+  const stone = hq.inventory.stone || 0;
+
+  const robots = army.filter(u => u.kind === "combatRobot").length;
+  const guardians = army.filter(u => u.kind === "guardian").length;
   const arties = army.filter(u => u.kind === "artillery").length;
   const vanguards = army.filter(u => u.kind === "vanguard").length;
-  if (copper >= 25 && arties < Math.max(1, Math.floor(army.length / 4)) && (hq.inventory.wood || 0) >= 45 && (hq.inventory.iron || 0) >= 40) {
+
+  if (steel >= 35 && battery >= 15 && iron >= 40 && robots < Math.max(1, Math.floor(army.length / 4))) {
+    return "combatRobot";
+  }
+  if (guardians < Math.max(1, Math.floor(army.length / 3)) && wood >= 25 && iron >= 40 && stone >= 20) {
+    return "guardian";
+  }
+  if (copper >= 25 && arties < Math.max(1, Math.floor(army.length / 4)) && wood >= 45 && iron >= 40) {
     return "artillery";
   }
-  if (copper >= 20 && vanguards < Math.max(1, Math.floor(army.length / 3)) && (hq.inventory.wood || 0) >= 20 && (hq.inventory.iron || 0) >= 45) {
+  if (copper >= 20 && vanguards < Math.max(1, Math.floor(army.length / 3)) && wood >= 20 && iron >= 45) {
     return "vanguard";
   }
   return "infantry";
@@ -266,15 +318,15 @@ function train(world, ai, owner, hqs) {
   const spec = aiDifficultySpec(world.difficulty);
   const epicBonus = (world.epic ? 4 : 0) + spec.capBonus;
   const cap = ai.wave === 0
-    ? 4
-    : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 7 : 5) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0) + epicBonus);
-  if ((ai.planIndex < 7 && !hqs.some(h => (h.aiPlanIndex || 0) >= 7)) || unitCount(world, owner) >= cap) return;
+    ? Math.min(maxCap, 6 + (world.difficulty === "brutal" ? 2 : 0))
+    : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 9 : 7) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0) + epicBonus);
+  if ((ai.planIndex < 5 && !hqs.some(h => (h.aiPlanIndex || 0) >= 5)) || unitCount(world, owner) >= cap) return;
   const army = world.units.filter(u => u.owner === owner && u.hp > 0);
   const trainers = world.structures.filter(s => s.owner === owner && s.hp > 0 && (s.type === "barracks" || s.type === "hq"));
   const primary = hqs[0];
   for (const trainer of trainers) {
     if (trainer.training || unitCount(world, owner) >= cap) continue;
-    const kind = ai.wave >= 1 ? chooseUnitKind(world, owner, primary, army) : "infantry";
+    const kind = chooseUnitKind(world, owner, primary, army);
     if (!trainUnit(world, owner, kind, trainer.id).ok && kind !== "infantry") {
       trainUnit(world, owner, "infantry", trainer.id);
     }
@@ -284,13 +336,14 @@ function train(world, ai, owner, hqs) {
 function pickBestTarget(world, owner, unit) {
   let best = null;
   let bestScore = Infinity;
-  const preferArtilleryTargets = unit.kind === "artillery";
+  const rangedBreaker = unit.kind === "artillery" || unit.kind === "combatRobot";
   for (const entity of [...world.units, ...world.structures]) {
     if (!isHostile(owner, entity.owner) || entity.hp <= 0) continue;
     let score = distance(unit, entity);
     if (entity.type === "hq") score -= 3;
-    else if (preferArtilleryTargets && BUILDING_DEFINITIONS[entity.type]?.station) score -= 4;
-    else if (entity.type === "wall" || entity.type === "razorWire") score += 4;
+    else if (rangedBreaker && (BUILDING_DEFINITIONS[entity.type]?.station || entity.type === "shieldGen")) score -= 4.5;
+    else if (!rangedBreaker && (entity.type === "thermalPlant" || entity.type === "nuclearPlant" || entity.type === "commonMine" || entity.type === "metalMine" || entity.type === "refinery")) score -= 3;
+    else if (entity.type === "wall" || entity.type === "razorWire") score += 5;
     if (score < bestScore) { best = entity; bestScore = score; }
   }
   return best;
@@ -298,9 +351,10 @@ function pickBestTarget(world, owner, unit) {
 
 function commandForces(world, ai, owner, hqs) {
   const army = world.units.filter(unit => unit.owner === owner && unit.hp > 0);
+  const ownedStructs = world.structures.filter(s => s.owner === owner && s.hp > 0);
 
-  // 1. 基地遭敵襲時優先調動閒置與就近單位回防清剿
-  const intruder = world.units.find(u => u.hp > 0 && isHostile(owner, u.owner) && hqs.some(hq => distance(u, hq) <= 12));
+  // 1. 全領地聯防：任一敵方單位進入我方任一建築 10 格內立即調度周邊守軍反擊
+  const intruder = world.units.find(u => u.hp > 0 && isHostile(owner, u.owner) && ownedStructs.some(s => distance(u, s) <= 10));
   if (intruder) {
     for (const unit of army) {
       if (unit.kind === "engineerBot" || unit.stun > 0 || unit.path.length) continue;
@@ -318,7 +372,7 @@ function commandForces(world, ai, owner, hqs) {
       .sort((a, b) => distance(hqs[0], a) - distance(hqs[0], b));
     const idleSquad = army.filter(u => !u.mission && !u.path.length && u.kind !== "engineerBot").slice(0, 2);
     if (outposts.length && idleSquad.length) {
-      ai.outpostTimer = 45;
+      ai.outpostTimer = 42;
       for (const u of idleSquad) {
         const spot = approachCell(world, u, outposts[0]);
         if (spot) issueMove(world, [u.id], spot.x, spot.y);
@@ -326,17 +380,21 @@ function commandForces(world, ai, owner, hqs) {
     }
   }
 
-  // 3. 集結成波次進攻＋空中出擊
+  // 3. 集結成波次進攻＋轟炸機／戰機雙機協同空襲
   if (ai.waveTimer <= 0) {
     const combatReady = army.filter(u => u.kind !== "engineerBot");
-    if (combatReady.length < 2) ai.waveTimer = 22;
+    const minWaveSize = ai.wave === 0 ? 2 : 3;
+    if (combatReady.length < minWaveSize) ai.waveTimer = 14;
     else {
       const spec = aiDifficultySpec(world.difficulty);
       ai.wave += 1;
       ai.waveTimer = Math.max(spec.minWaveGap, spec.baseWaveGap - ai.wave * 6);
       for (const unit of combatReady) unit.mission = "attack";
-      const airfield = world.structures.find(s => s.owner === owner && s.type === "airfield" && s.hp > 0 && (s.inventory.jet || 0) >= 1);
-      if (airfield) launchSortie(world, airfield.id, "jet");
+      const airfields = world.structures.filter(s => s.owner === owner && s.type === "airfield" && s.hp > 0);
+      for (const airfield of airfields) {
+        if ((airfield.inventory.bomber || 0) >= 1) launchSortie(world, airfield.id, "bomber");
+        if ((airfield.inventory.jet || 0) >= 1) launchSortie(world, airfield.id, "jet");
+      }
     }
   }
 

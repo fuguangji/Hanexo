@@ -140,6 +140,28 @@ const DETAIL = {
     line(ctx, w, "#e0836a", [[cx - s * 0.12, cy + s * 0.12], [cx - s * 0.3, cy - s * 0.3]]);
     line(ctx, w, "#e0836a", [[cx + s * 0.12, cy + s * 0.12], [cx + s * 0.3, cy - s * 0.3]]);
   },
+  shield(ctx, { cx, cy, s, tile }) {
+    ctx.strokeStyle = "#8fe8ff";
+    ctx.lineWidth = Math.max(1.5, tile * 0.06);
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.34, Math.PI * 0.85, Math.PI * 2.15);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - s * 0.24);
+    ctx.lineTo(cx + s * 0.2, cy - s * 0.06);
+    ctx.lineTo(cx + s * 0.14, cy + s * 0.22);
+    ctx.lineTo(cx, cy + s * 0.3);
+    ctx.lineTo(cx - s * 0.14, cy + s * 0.22);
+    ctx.lineTo(cx - s * 0.2, cy - s * 0.06);
+    ctx.closePath();
+    ctx.fillStyle = "#18333b";
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#b8f4ff";
+    ctx.beginPath();
+    ctx.arc(cx, cy, s * 0.09, 0, Math.PI * 2);
+    ctx.fill();
+  },
   airfield(ctx, { cx, cy, left, top, s, tile }) {
     rect(ctx, "#2a3033", left + s * 0.06, cy - s * 0.12, s * 0.88, s * 0.24);
     ctx.setLineDash([tile * 0.1, tile * 0.08]);

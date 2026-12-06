@@ -47,13 +47,13 @@ export function createInspector({ root, card, title, transferSection, transferFo
   }
 
   function signatureOf(world, selected) {
-    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0, unit.scout?.phase || null])]);
+    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), Math.ceil(unit.shield || 0), Boolean(unit.autoGuard), unit.state, unit.stun > 0, unit.scout?.phase || null])]);
     if (selected.building) {
       const b = selected.building;
       const invSig = Object.entries(b.inventory || {})
         .map(([k, v]) => [k, v > 0 && v < 1 ? 0.1 : Math.floor(v)])
         .sort(([a], [c]) => a.localeCompare(c));
-      return JSON.stringify(["building", b.id, b.level, b.quality, invSig, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
+      return JSON.stringify(["building", b.id, b.level, b.quality, invSig, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp), Math.ceil(b.shield || 0), b.maxShield || 0,
         b.training && [b.training.kind, Math.floor(b.training.progress)], b.autoTrain || null,
         b.cd > 0, Math.round(b.load * 100), (world.powers[b.owner]?.satisfaction ?? 1).toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
         (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.resource, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length,
@@ -96,6 +96,14 @@ export function createInspector({ root, card, title, transferSection, transferFo
     row.title = "生命值";
     row.append(icon("unit", 16), el("span", "", `${Math.ceil(hp)} / ${maxHp}`));
     root.append(row);
+    const maxShield = units.reduce((sum, unit) => sum + (unit.maxShield || 0), 0);
+    if (maxShield > 0) {
+      const shield = units.reduce((sum, unit) => sum + (unit.shield || 0), 0);
+      const sRow = el("p", "stat-line");
+      sRow.title = "能量防護罩（吸收傷害，未受攻擊自動回充）";
+      sRow.append(icon("defense", 16), el("span", "", `護盾 ${Math.ceil(shield)} / ${maxShield}`));
+      root.append(sRow);
+    }
     const first = units[0];
     const detail = el("p", "stat-line");
     detail.title = "傷害 · 射程 · 間隔";
@@ -126,6 +134,25 @@ export function createInspector({ root, card, title, transferSection, transferFo
       }
     }
     if (units.some(unit => unit.kind === "engineerBot")) root.append(el("p", "status-line", "自動修復附近受損友方建築與城牆"));
+    const guardians = units.filter(unit => unit.kind === "guardian");
+    if (guardians.length) {
+      const active = guardians.some(unit => unit.autoGuard);
+      const toggleRow = el("div", "action-row");
+      const btn = el("button", `small-button${active ? " active" : ""}`, active ? "自動迎擊：開啟（12 格）" : "自動迎擊：原地堅守");
+      btn.type = "button";
+      btn.addEventListener("click", () => {
+        const next = !active;
+        for (const g of guardians) {
+          g.autoGuard = next;
+          if (!next) g.guardTargetId = null;
+        }
+        onWorldChange();
+        refresh(true);
+      });
+      toggleRow.append(btn);
+      root.append(toggleRow);
+      root.append(el("p", "status-line", active ? "會主動衝鋒抵擋 12 格內逼近敵軍" : "僅於原地警戒，不會主動追擊"));
+    }
     const scouts = units.filter(unit => unit.kind === "signalScout");
     if (scouts.length) {
       const active = scouts.find(unit => unit.scout);

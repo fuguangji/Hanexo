@@ -42,10 +42,19 @@ export const UNIT_TYPES = {
     hp: 90, damage: 22, range: 5.5, cooldown: 1.8,
     armor: 0, pierce: 2, splash: 1.25, speedScale: 0.82, duration: 11, cost: { wood: 45, iron: 40, copper: 25 }, requires: "steel"
   },
+  guardian: {
+    id: "guardian", label: "護衛兵", short: "護衛",
+    hp: 220, damage: 11, range: 2.8, cooldown: 0.7,
+    armor: 3, pierce: 0, splash: 0, speedScale: 1.35, duration: 8,
+    maxShield: 90, shieldRegen: 5, autoGuard: true,
+    cost: { wood: 25, iron: 40, stone: 20 }, requires: "oil"
+  },
   combatRobot: {
     id: "combatRobot", label: "戰鬥機器人", short: "機甲",
     hp: 300, damage: 20, range: 4.5, cooldown: 0.45,
-    armor: 3, pierce: 3, splash: 0, speedScale: 1.1, duration: 10, cost: { iron: 40, steel: 35, battery: 15 }, requires: "battery"
+    armor: 3, pierce: 3, splash: 0, speedScale: 1.1, duration: 10,
+    maxShield: 70, shieldRegen: 3.5,
+    cost: { iron: 40, steel: 35, battery: 15 }, requires: "battery"
   }
 };
 
@@ -75,7 +84,10 @@ export function createUnit(id, name, x, y, owner = "player", kind = "infantry") 
   const spec = UNIT_TYPES[kind] || UNIT_TYPES.infantry;
   return {
     id, kind: spec.id, name, x, y, prevX: x, prevY: y, facing: 0, stepAge: 1,
-    owner, hp: spec.hp, maxHp: spec.hp, state: "idle", path: [], moveProgress: 0,
+    owner, hp: spec.hp, maxHp: spec.hp,
+    shield: spec.maxShield || 0, maxShield: spec.maxShield || 0, shieldRegen: spec.shieldRegen || 0, shieldCd: 0,
+    autoGuard: Boolean(spec.autoGuard), guardTargetId: null,
+    state: "idle", path: [], moveProgress: 0,
     damage: spec.damage, range: spec.range, cooldown: spec.cooldown, armor: spec.armor,
     pierce: spec.pierce || 0, splash: spec.splash || 0, speedScale: spec.speedScale || 1, repairRate: spec.repairRate || 0,
     cd: 0, repairFxCd: 0, stun: 0, slow: 0, frozen: 0, radiation: 0, mission: null, targetId: null,
@@ -116,14 +128,26 @@ function nearestTarget(world, owner, origin, range, unitsOnly = false) {
 const isUnit = target => "path" in target;
 const isAircraft = target => "kind" in target && "homeId" in target;
 
-/** 對單位、飛機或建築造成傷害，回傳是否被摧毀。 */
+/** 對單位、飛機或建築造成傷害，護盾優先吸收再依護甲扣血；回傳是否被摧毀。 */
 export function damageEntity(world, target, amount, pierce = 0, attackerOwner = null) {
-  const armor = isUnit(target) || isAircraft(target) ? (target.armor || 0) : buildingArmor(target.type);
-  const dmg = Math.max(1, amount - Math.max(0, armor - pierce));
-  target.hp -= dmg;
+  let remaining = amount;
+  if ((target.maxShield || 0) > 0) target.shieldCd = 2.0;
+  if ((target.shield || 0) > 0) {
+    const absorbed = Math.min(target.shield, remaining);
+    target.shield = Math.max(0, target.shield - absorbed);
+    remaining -= absorbed;
+    if (absorbed > 0) {
+      addBurst(world, target.x, target.y, isUnit(target) ? 0.5 : 0.72, "#6be8ff");
+    }
+  }
   if (target.owner === "player" && !isUnit(target) && !isAircraft(target)) {
     pushCombatEvent(world, { kind: "underAttack", x: target.x, y: target.y });
   }
+  if (remaining <= 0) return false;
+
+  const armor = isUnit(target) || isAircraft(target) ? (target.armor || 0) : buildingArmor(target.type);
+  const dmg = Math.max(1, remaining - Math.max(0, armor - pierce));
+  target.hp -= dmg;
   addBurst(world, target.x, target.y, isUnit(target) ? 0.45 : 0.65,
     target.owner === "player" ? "#e0624a" : target.owner === "rival" ? "#b57edc" : "#ff9d52");
   if (target.hp > 0) return false;
@@ -550,6 +574,80 @@ export function advanceCombat(world, dt) {
   }
   advanceEngineers(world, dt);
   advanceAircraft(world, dt);
+  advanceShields(world, dt);
+}
+
+/** 更新防護罩產生器投射力場與單位／建築護盾自動回充。 */
+export function advanceShields(world, dt) {
+  const activeGens = [];
+  for (const b of world.structures) {
+    if (b.type !== "shieldGen" || b.hp <= 0) continue;
+    const def = BUILDING_DEFINITIONS.shieldGen?.shield;
+    const sat = world.powers?.[b.owner]?.satisfaction ?? 1;
+    if (!def || sat < 0.2) {
+      b.blockedReason = "電力不足";
+      continue;
+    }
+    b.blockedReason = null;
+    const level = b.level || 1;
+    const quality = b.quality || 1;
+    activeGens.push({
+      owner: b.owner,
+      x: b.x,
+      y: b.y,
+      radius: def.radius + (level - 1) * 0.6,
+      maxBuildingShield: Math.round(def.maxBuildingShield * (1 + (level - 1) * 0.25)),
+      maxUnitShield: Math.round(def.maxUnitShield * (1 + (level - 1) * 0.25)),
+      regen: def.regenPerSec * quality * sat
+    });
+  }
+
+  for (const b of world.structures) {
+    if (b.hp <= 0) continue;
+    let bestCap = 0;
+    let bestRegen = 0;
+    for (const g of activeGens) {
+      if (g.owner !== b.owner) continue;
+      if (Math.hypot(b.x - g.x, b.y - g.y) <= g.radius + 0.05) {
+        bestCap = Math.max(bestCap, g.maxBuildingShield);
+        bestRegen = Math.max(bestRegen, g.regen);
+      }
+    }
+    b.maxShield = bestCap;
+    if (bestCap <= 0) {
+      if ((b.shield || 0) > 0) b.shield = Math.max(0, b.shield - dt * 15);
+      continue;
+    }
+    b.shieldCd = Math.max(0, (b.shieldCd || 0) - dt);
+    if ((b.shield || 0) > bestCap) b.shield = Math.max(bestCap, b.shield - dt * 15);
+    else if (b.shieldCd <= 0 && (b.shield || 0) < bestCap) {
+      b.shield = Math.min(bestCap, (b.shield || 0) + bestRegen * dt);
+    }
+  }
+
+  for (const u of world.units) {
+    if (u.hp <= 0) continue;
+    const spec = UNIT_TYPES[u.kind] || UNIT_TYPES.infantry;
+    let bestCap = spec.maxShield || 0;
+    let regen = spec.shieldRegen || 0;
+    for (const g of activeGens) {
+      if (g.owner !== u.owner) continue;
+      if (Math.hypot(u.x - g.x, u.y - g.y) <= g.radius + 0.05) {
+        bestCap = Math.max(bestCap, g.maxUnitShield);
+        regen = Math.max(regen, g.regen * 0.85);
+      }
+    }
+    u.maxShield = bestCap;
+    if (bestCap <= 0) {
+      if ((u.shield || 0) > 0) u.shield = Math.max(0, u.shield - dt * 12);
+      continue;
+    }
+    u.shieldCd = Math.max(0, (u.shieldCd || 0) - dt);
+    if ((u.shield || 0) > bestCap) u.shield = Math.max(bestCap, u.shield - dt * 12);
+    else if (u.shieldCd <= 0 && (u.shield || 0) < bestCap) {
+      u.shield = Math.min(bestCap, (u.shield || 0) + regen * dt);
+    }
+  }
 }
 
 function advanceEngineers(world, dt) {
