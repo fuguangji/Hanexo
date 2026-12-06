@@ -10,7 +10,7 @@ import { createInspector } from "./ui/inspector.js";
 import { createTechPanel } from "./ui/tech-panel.js";
 import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
-import { trainUnit, launchSortie } from "./simulation/combat.js";
+import { isHostile, trainUnit, launchSortie } from "./simulation/combat.js";
 import { FIXED_STEP_MS, advanceClock, formatSpeed, stepSpeed } from "./simulation/clock.js";
 import { createTutorial, reportTutorialEvent } from "./simulation/tutorial.js";
 import { createTutorialPanel } from "./ui/tutorial-panel.js";
@@ -41,6 +41,8 @@ const clockState = $("#clock-state");
 const moveModeButton = $("#move-mode");
 const attackMoveButton = $("#attack-move-mode");
 const attackAlertButton = $("#attack-alert");
+const enemyRadarButton = $("#enemy-radar");
+const enemyRadarText = $("#enemy-radar-text");
 const sfxToggleButton = $("#sfx-toggle");
 const sidePanel = $("#side-panel");
 const gameLayout = $(".game-layout");
@@ -70,6 +72,8 @@ const sfx = createSfxEngine();
 let session = 0;
 let tutorialMode = false;
 let multiEnemyMode = false;
+let threeWayMode = false;
+let radarIndex = 0;
 let lastFrame = 0;
 let lastDraw = 0;
 let accumulator = 0;
@@ -204,20 +208,22 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startGame({ tutorial = false, multiEnemy = false, loadedWorld = null } = {}) {
+function startGame({ tutorial = false, multiEnemy = false, threeWay = false, loadedWorld = null } = {}) {
   session += 1;
   const id = session;
   tutorialMode = tutorial;
   multiEnemyMode = loadedWorld ? Boolean(loadedWorld.multiEnemy) : Boolean(multiEnemy);
-  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode });
+  threeWayMode = loadedWorld ? Boolean(loadedWorld.threeWay) : Boolean(threeWay);
+  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode });
   if (tutorial && !world.tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
   paused = false; speed = 1; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null;
   resultDismissed = Boolean(world.sandboxContinue);
-  lastTapUnit = null; lastAttackAt = null; hover = null;
+  lastTapUnit = null; lastAttackAt = null; hover = null; radarIndex = 0;
   $("#result-banner").hidden = true;
   attackAlertButton.hidden = true;
+  enemyRadarButton.hidden = true;
   accumulator = hudAccumulator = lastFrame = lastDraw = 0;
   resourceSignature = "";
   input?.dispose();
@@ -263,6 +269,7 @@ function returnHome() {
   world = null; renderer = null; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null; resultDismissed = false; lastTapUnit = null; lastAttackAt = null; tutorialMode = false;
   $("#result-banner").hidden = true;
   attackAlertButton.hidden = true;
+  enemyRadarButton.hidden = true;
   tutorialPanel.hide();
   gameScreen.hidden = true;
   homeScreen.hidden = false;
@@ -310,7 +317,7 @@ function frame(timestamp, id) {
 
   const frameBudget = quality.fpsCap ? 1000 / quality.fpsCap - 1 : 0;
   const due = timestamp - lastDraw >= frameBudget;
-  const animating = !paused && (world.units.some(unit => unit.path.length) || (world.aircraft?.length > 0) || (world.transferOrders?.length > 0) || world.effects.length > 0);
+  const animating = !paused && (world.units.some(unit => unit.path.length) || (world.aircraft?.length > 0) || (world.transferOrders?.length > 0) || world.effects.length > 0 || renderer.hasActivePing?.());
   const idleDue = timestamp - lastDraw >= IDLE_REDRAW_MS;
   if (due && (renderer.consumeDirty() || animating || idleDue)) {
     if (lastDraw && animating) governor.sample(timestamp - lastDraw, quality.fpsCap);
@@ -421,8 +428,8 @@ function handleCommand(clientX, clientY, options = {}) {
     syncTutorial();
     return;
   }
-  const enemyUnit = world.units.find(u => u.owner === "enemy" && u.x === cell.x && u.y === cell.y && isCellVisible(world, u.x, u.y));
-  const enemyBuilding = !enemyUnit && world.structures.find(s => s.owner === "enemy" && s.x === cell.x && s.y === cell.y && (s.seenByPlayer || isCellVisible(world, s.x, s.y)));
+  const enemyUnit = world.units.find(u => isHostile("player", u.owner) && u.x === cell.x && u.y === cell.y && isCellVisible(world, u.x, u.y));
+  const enemyBuilding = !enemyUnit && world.structures.find(s => isHostile("player", s.owner) && s.x === cell.x && s.y === cell.y && (s.seenByPlayer || isCellVisible(world, s.x, s.y)));
   const foe = enemyUnit || enemyBuilding || null;
   if (foe) {
     if (issueMove(world, world.selectedUnitIds, cell.x, cell.y, { targetId: foe.id })) {
@@ -544,6 +551,16 @@ function updateHud(force = false) {
   updateZoomReadout();
   drawerHint.textContent = selectionSummary();
 
+  const hostileHqs = !world.tutorial && !world.winner
+    ? world.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0)
+    : [];
+  enemyRadarButton.hidden = hostileHqs.length === 0;
+  if (hostileHqs.length) {
+    const red = hostileHqs.filter(h => h.owner === "enemy").length;
+    const purple = hostileHqs.filter(h => h.owner === "rival").length;
+    enemyRadarText.textContent = purple > 0 ? `敵營 紅${red} · 紫${purple}` : `敵營 ${hostileHqs.length}`;
+  }
+
   const entries = Object.entries(stats.hqInventory).filter(([, amount]) => amount > 0.001);
   const { capacity, demand, satisfaction } = stats.power;
   const signature = entries.map(([key, amount]) => `${key}:${formatAmount(amount)}`).join("|") + `|P${capacity}/${demand}/${satisfaction.toFixed(2)}`;
@@ -626,6 +643,7 @@ $("#speed-cycle").addEventListener("click", () => setSpeed(speed >= 4 ? 0.5 : st
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
   if (button.dataset.mode === "personal") startGame();
   else if (button.dataset.mode === "multi") startGame({ multiEnemy: true });
+  else if (button.dataset.mode === "threeway") startGame({ threeWay: true });
   else if (button.dataset.mode === "tutorial") startGame({ tutorial: true });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
@@ -646,7 +664,7 @@ $("#result-continue").addEventListener("click", () => {
   }
 });
 $("#result-load").addEventListener("click", () => saveDialog.open());
-$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode }));
+$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode }));
 // 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;
@@ -661,6 +679,26 @@ attackMoveButton.addEventListener("click", () => {
 attackAlertButton.addEventListener("click", () => {
   if (renderer && lastAttackAt) { renderer.centerOn(lastAttackAt.x + 0.5, lastAttackAt.y + 0.5); onUserView(); }
   attackAlertButton.hidden = true;
+});
+function directionLabel(dx, dy) {
+  const ns = Math.abs(dy) > 4 ? (dy < 0 ? "北" : "南") : "";
+  const ew = Math.abs(dx) > 4 ? (dx > 0 ? "東" : "西") : "";
+  return `${ew}${ns}方` || "近處";
+}
+enemyRadarButton.addEventListener("click", () => {
+  if (!world || !renderer) return;
+  const hqs = world.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0);
+  if (!hqs.length) return;
+  const target = hqs[radarIndex % hqs.length];
+  radarIndex = (radarIndex + 1) % hqs.length;
+  const hq = getHQ(world);
+  const dx = hq ? target.x - hq.x : 0;
+  const dy = hq ? target.y - hq.y : 0;
+  const dist = Math.round(Math.hypot(dx, dy));
+  renderer.setRadarPing({ x: target.x, y: target.y, color: target.owner === "rival" ? "#b57edc" : "#e0624a", until: performance.now() + 4200 });
+  renderer.centerOn(target.x + 0.5, target.y + 0.5);
+  onUserView();
+  showNotice(`雷達掃描：「${target.label}」位於${directionLabel(dx, dy)}（距離總部約 ${dist} 格 · (${target.x}, ${target.y})，按 H 回總部）`, 4500);
 });
 sfxToggleButton.addEventListener("click", () => { sfx.toggleMuted(); updateSfxButton(); });
 updateSfxButton();

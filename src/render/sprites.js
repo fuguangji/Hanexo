@@ -3,7 +3,7 @@ import { BUILDING_DEFINITIONS } from "../simulation/economy.js";
 
 export const PALETTE = {
   ink: "#12171a", steel: "#8f9993", plate: "#2f3836", hazard: "#e2b53a", signal: "#ee6a2c",
-  player: "#e8a23c", enemy: "#c8553f", neutral: "#a39f92", selection: "#fff0c4"
+  player: "#e8a23c", enemy: "#c8553f", rival: "#b57edc", neutral: "#a39f92", selection: "#fff0c4"
 };
 
 function slab(ctx, left, top, s, fill, stroke) {

@@ -1,5 +1,6 @@
 import { BUILDING_DEFINITIONS, RESOURCE_NODE_DEFINITIONS } from "../simulation/economy.js";
 import { getVisionSources, isCellExplored } from "../simulation/vision.js";
+import { isHostile } from "../simulation/combat.js";
 import { policyActive } from "../simulation/tech.js";
 import { PALETTE, drawStructure, drawResourceNode } from "./sprites.js";
 
@@ -22,6 +23,7 @@ export function createRenderer(canvas) {
   let selectionRect = null;
   let hoverCell = null;
   let buildPreview = null;
+  let radarPing = null;
   let dirty = true;
   let cachedVisionWorld = null;
   let cachedVisionSources = null;
@@ -224,6 +226,7 @@ export function createRenderer(canvas) {
       if (!visible(structure.x, structure.y) || !structureSeen(structure)) continue;
       const definition = BUILDING_DEFINITIONS[structure.type];
       const ownerColor = structure.owner === "player" ? (definition?.color || PALETTE.player)
+        : structure.owner === "rival" ? PALETTE.rival
         : structure.owner === "enemy" ? PALETTE.enemy : PALETTE.neutral;
       drawStructure(ctx, structure, geometryOf(structure.x, structure.y), ownerColor, world.selectedBuildingId === structure.id, quality);
     }
@@ -255,6 +258,7 @@ export function createRenderer(canvas) {
     }
     if (hoverCell && !buildPreview && tile >= 12) drawCellOutline(hoverCell.x, hoverCell.y, tile, "rgba(255, 240, 196, .35)");
     if (buildPreview) drawBuildPreview(tile);
+    drawEnemyCompass(world, tile, cellLive, fogEnabled);
     if (selectionRect) {
       ctx.fillStyle = "rgba(238, 106, 44, .12)";
       ctx.strokeStyle = PALETTE.signal;
@@ -331,7 +335,7 @@ export function createRenderer(canvas) {
       ctx.lineWidth = Math.max(1, tile * 0.07);
       ctx.stroke();
     }
-    const baseFill = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
+    const baseFill = unit.stun > 0 ? "#9fd0e0" : unit.owner === "rival" ? PALETTE.rival : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
     const kind = unit.kind || "infantry";
     const scale = selected ? 1.15 : 1;
     ctx.fillStyle = baseFill;
@@ -494,7 +498,7 @@ export function createRenderer(canvas) {
     ctx.lineTo(-r * 0.35, 0);
     ctx.lineTo(-r * 0.7, r * 0.65);
     ctx.closePath();
-    ctx.fillStyle = craft.uninterceptable ? "#f6e58d" : craft.owner === "enemy" ? PALETTE.enemy : "#a8d8ff";
+    ctx.fillStyle = craft.uninterceptable ? "#f6e58d" : craft.owner === "rival" ? PALETTE.rival : craft.owner === "enemy" ? PALETTE.enemy : "#a8d8ff";
     ctx.fill();
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = "#101614";
@@ -548,6 +552,91 @@ export function createRenderer(canvas) {
     ctx.globalAlpha = 1;
   }
 
+  function drawEnemyCompass(world, tile, cellLive, fogEnabled) {
+    const now = performance.now();
+    if (radarPing && radarPing.until > now) {
+      const progress = 1 - (radarPing.until - now) / 4200;
+      const px = camera.x + (radarPing.x + 0.5) * tile;
+      const py = camera.y + (radarPing.y + 0.5) * tile;
+      const pulse = (progress * 3) % 1;
+      ctx.save();
+      ctx.strokeStyle = radarPing.color || "#ff7355";
+      ctx.globalAlpha = Math.max(0.15, 1 - pulse);
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(px, py, tile * (0.7 + pulse * 2.2), 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    } else if (radarPing) {
+      radarPing = null;
+    }
+
+    if (world.tutorial || world.winner) return;
+    const hqs = world.structures.filter(s => s.type === "hq" && isHostile("player", s.owner) && s.hp > 0);
+    if (!hqs.length) return;
+    const playerHq = world.structures.find(s => s.id === "hq-player" && s.hp > 0);
+    const cx0 = cssWidth / 2;
+    const cy0 = cssHeight / 2;
+    const padLeft = 28;
+    const padRight = Math.max(padLeft + 40, cssWidth - 82);
+    const padTop = 44;
+    const padBottom = Math.max(padTop + 40, cssHeight - 36);
+
+    for (const hq of hqs) {
+      const hx = camera.x + (hq.x + 0.5) * tile;
+      const hy = camera.y + (hq.y + 0.5) * tile;
+      const hidden = fogEnabled && !cellLive(hq.x, hq.y);
+      const offscreen = hx < padLeft || hx > padRight || hy < padTop || hy > padBottom;
+      if (!hidden && !offscreen) continue;
+      const dx = hx - cx0;
+      const dy = hy - cy0;
+      const len = Math.hypot(dx, dy);
+      if (len < 1) continue;
+      const ux = dx / len;
+      const uy = dy / len;
+      let t = Infinity;
+      if (ux > 1e-6) t = Math.min(t, (padRight - cx0) / ux);
+      else if (ux < -1e-6) t = Math.min(t, (padLeft - cx0) / ux);
+      if (uy > 1e-6) t = Math.min(t, (padBottom - cy0) / uy);
+      else if (uy < -1e-6) t = Math.min(t, (padTop - cy0) / uy);
+      const px = Math.max(padLeft, Math.min(padRight, cx0 + ux * t));
+      const py = Math.max(padTop, Math.min(padBottom, cy0 + uy * t));
+      const color = hq.owner === "rival" ? PALETTE.rival : "#e0624a";
+      const refX = playerHq ? playerHq.x : hq.x;
+      const refY = playerHq ? playerHq.y : hq.y;
+      const dist = Math.round(Math.hypot(hq.x - refX, hq.y - refY));
+      const ang = Math.atan2(dy, dx);
+
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.moveTo(9, 0);
+      ctx.lineTo(-6, -6);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-6, 6);
+      ctx.closePath();
+      ctx.fillStyle = color;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#0e1210";
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.font = '700 11px "Noto Sans TC", sans-serif';
+      ctx.textAlign = ux > 0.25 ? "right" : ux < -0.25 ? "left" : "center";
+      ctx.textBaseline = "middle";
+      const labelX = ux > 0.25 ? -13 : ux < -0.25 ? 13 : 0;
+      const labelY = uy > 0.5 ? -13 : uy < -0.5 ? 13 : 0;
+      ctx.fillStyle = "rgba(10,14,12,0.78)";
+      ctx.fillText(String(dist), labelX + 1, labelY + 1);
+      ctx.fillStyle = color;
+      ctx.fillText(String(dist), labelX, labelY);
+      ctx.restore();
+    }
+  }
+
   function screenToCell(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
     const tile = tileSize();
@@ -596,6 +685,8 @@ export function createRenderer(canvas) {
       hoverCell = cell; invalidate();
     },
     setBuildPreview(preview) { buildPreview = preview; invalidate(); },
+    setRadarPing(ping) { radarPing = ping; invalidate(); },
+    hasActivePing: () => Boolean(radarPing && radarPing.until > performance.now()),
     getZoom: () => camera.zoom,
     getPixelRatio: () => pixelRatio,
     getViewCellBounds: () => {

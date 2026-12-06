@@ -17,6 +17,7 @@ export function serializeWorld(world) {
     savedAt: Date.now(),
     seed: world.seed,
     multiEnemy: Boolean(world.multiEnemy),
+    threeWay: Boolean(world.threeWay),
     sandboxContinue: Boolean(world.sandboxContinue),
     elapsedSeconds: world.elapsedSeconds,
     nextEntityId: world.nextEntityId,
@@ -37,6 +38,7 @@ export function serializeWorld(world) {
     powers: world.powers,
     tech: world.tech,
     ai: world.ai,
+    rivalAi: world.rivalAi ?? null,
     tutorial: world.tutorial || null
   };
   return JSON.stringify(payload);
@@ -58,6 +60,7 @@ export function deserializeWorld(raw) {
   const world = {
     seed: (data.seed >>> 0) || 1,
     multiEnemy: Boolean(data.multiEnemy),
+    threeWay: Boolean(data.threeWay),
     sandboxContinue: Boolean(data.sandboxContinue),
     chunks,
     _cellRows: new Map(),
@@ -77,13 +80,15 @@ export function deserializeWorld(raw) {
     autoRoutes: data.autoRoutes || [],
     explored: new Set(data.explored || []),
     power: data.power || { capacity: 0, demand: 0, satisfaction: 1 },
-    powers: data.powers || {
-      player: { capacity: 0, demand: 0, satisfaction: 1 },
-      enemy: { capacity: 0, demand: 0, satisfaction: 1 }
+    powers: {
+      player: data.powers?.player || { capacity: 0, demand: 0, satisfaction: 1 },
+      enemy: data.powers?.enemy || { capacity: 0, demand: 0, satisfaction: 1 },
+      rival: data.powers?.rival || { capacity: 0, demand: 0, satisfaction: 1 }
     },
     tech: data.tech || { unlocked: ["base"], policies: [] },
     effects: [],
     ai: data.ai ?? null,
+    rivalAi: data.rivalAi ?? null,
     tutorial: data.tutorial ?? undefined,
     capturedCells: Number(data.capturedCells) || 0
   };

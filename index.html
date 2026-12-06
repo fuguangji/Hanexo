@@ -34,6 +34,7 @@
         <div class="mode-grid">
           <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・單敵營戰局</small></button>
           <button type="button" class="mode-card is-on" data-mode="multi"><span class="led on" aria-hidden="true"></span><strong>多敵營模式</strong><small>三座敵軍要塞聯防・完整後期體驗</small></button>
+          <button type="button" class="mode-card is-on" data-mode="threeway"><span class="led on" aria-hidden="true"></span><strong>三方混戰</strong><small>玩家 vs 紅軍 vs 紫軍・3 家大亂鬥</small></button>
           <button type="button" class="mode-card is-on" data-mode="tutorial"><span class="led on" aria-hidden="true"></span><strong>教學模式</strong><small>一步步學會建造、發電與戰鬥</small></button>
           <button type="button" class="mode-card is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
           <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
@@ -96,6 +97,7 @@
             <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
             <div id="pause-badge" class="pause-badge" role="status" hidden><span class="led" aria-hidden="true"></span>已暫停</div>
             <button type="button" id="attack-alert" class="attack-alert" hidden><span data-icon="defense"></span><span id="attack-alert-text">基地遭受敵襲！點擊查看</span></button>
+            <button type="button" id="enemy-radar" class="enemy-radar" title="點擊鎖定並掃描下一座敵對指揮部方位" hidden><span data-icon="crosshair"></span><span id="enemy-radar-text">敵營 1</span></button>
             <section id="result-banner" class="result-banner plate" role="status" aria-live="polite" hidden>
               <strong id="result-title">戰役結束</strong>
               <div class="result-actions">

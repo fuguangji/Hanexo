@@ -1,7 +1,7 @@
 import { findPath } from "./pathfinding.js";
-import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, hash2, terrainAt } from "../data/map.js";
+import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, THREE_WAY_STRUCTURES, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
-import { UNIT_TYPES, advanceCombat, advanceTraining, buildingMaxHp, createUnit, unitCapFor } from "./combat.js";
+import { UNIT_TYPES, advanceCombat, advanceTraining, buildingMaxHp, createUnit, destroyBuilding, isHostile, unitCapFor } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
 import {
   BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS, RESOURCE_NODE_DEFINITIONS,
@@ -17,11 +17,14 @@ const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 export const MAX_BUILDING_LEVEL = 5;
 
-export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAULT_SEED } = {}) {
-  const baseStructs = multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES;
+export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, seed = DEFAULT_SEED } = {}) {
+  const baseStructs = threeWay
+    ? THREE_WAY_STRUCTURES
+    : (multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES);
   const world = {
     seed: seed >>> 0,
     multiEnemy: Boolean(multiEnemy),
+    threeWay: Boolean(threeWay),
     chunks: new Map(),
     _cellRows: new Map(),
     elapsedSeconds: 0,
@@ -36,8 +39,8 @@ export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAUL
     aircraft: [],
     structures: baseStructs.map(item => {
       const b = makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null);
-      if (item.owner === "enemy" && item.type === "hq") {
-        b.hp = multiEnemy ? 1400 : 1200;
+      if ((item.owner === "enemy" || item.owner === "rival") && item.type === "hq") {
+        b.hp = (multiEnemy || threeWay) ? 1400 : 1200;
         b.maxHp = b.hp;
       }
       return b;
@@ -47,18 +50,25 @@ export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAUL
     autoRoutes: [],
     explored: new Set(),
     power: { capacity: 0, demand: 0, satisfaction: 1 },
-    powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
+    powers: {
+      player: { capacity: 0, demand: 0, satisfaction: 1 },
+      enemy: { capacity: 0, demand: 0, satisfaction: 1 },
+      rival: { capacity: 0, demand: 0, satisfaction: 1 }
+    },
     tech: createTechState(),
     effects: [],
     ai: enemyAI ? createAIState() : null,
+    rivalAi: enemyAI && threeWay ? createAIState({ waveOffset: 25 }) : null,
     capturedCells: 0
   };
   world.cells = createCellView(world);
   world.cellAt = (x, y) => getCell(world, x, y);
-  // 敵方只套用基礎規則：不受玩家政策影響。
+  // 敵對陣營只套用基礎規則：不受玩家政策影響。
   world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   for (const structure of world.structures) {
-    world.cells[structure.y][structure.x].blocked = true;
+    const cell = world.cells[structure.y][structure.x];
+    if (cell.terrain === "water") cell.terrain = "plain";
+    cell.blocked = true;
     setCellOwner(world, structure.x, structure.y, structure.owner);
   }
   // 起始區域（總部、據點、我方單位附近）預先生成，確保開局就有礦點可見。
@@ -119,14 +129,16 @@ function getChunk(world, cx, cy) {
     }
   }
   const hash = hash2(cx, cy, world.seed ^ 0x9e3779b9);
-  const count = 1 + (hash % 3 === 0 ? 1 : 0);
+  const count = 4 + (hash % 3);
   for (let i = 0; i < count; i++) {
     const h = hash2(cx * 7 + i * 13, cy * 11 - i * 5, world.seed ^ 0xa511e9b3);
     let x = cx * CHUNK_SIZE + 4 + h % 24;
     let y = cy * CHUNK_SIZE + 4 + (h >>> 8) % 24;
     for (let attempt = 0; attempt < 576; attempt++) {
       const cell = cells[y - cy * CHUNK_SIZE][x - cx * CHUNK_SIZE];
-      const occupied = world.structures.some(item => item.x === x && item.y === y) ||
+      const nearStartLane = x >= 2 && x <= 16 && y >= 8 && y <= 19;
+      const reservedSpot = (Math.abs(x - 20) <= 3 && Math.abs(y - 5) <= 3) || (x === 33 && y === 6);
+      const occupied = nearStartLane || reservedSpot || world.structures.some(item => item.x === x && item.y === y) ||
         world.units.some(item => item.x === x && item.y === y) ||
         chunk.nodes.some(item => item.x === x && item.y === y);
       if (cell.terrain !== "water" && !occupied) break;
@@ -134,7 +146,7 @@ function getChunk(world, cx, cy) {
       x = cx * CHUNK_SIZE + 4 + (offset % 24);
       y = cy * CHUNK_SIZE + 4 + Math.floor(offset / 24);
     }
-    const type = h % 5 === 0 ? "rareMetal" : "commonMetal";
+    const type = h % 3 === 0 ? "rareMetal" : "commonMetal";
     const node = makeResourceNode(`ore-${cx}-${cy}-${i}`, type, x, y);
     chunk.nodes.push(node);
     world.resourceNodes.push(node);
@@ -331,12 +343,12 @@ export function startScoutMission(world, unitIds, x, y) {
 }
 
 export function scanAreaReport(world, cx, cy, radius = 12) {
-  const structures = world.structures.filter(s => s.owner === "enemy" && s.hp > 0 && Math.hypot(s.x - cx, s.y - cy) <= radius);
+  const structures = world.structures.filter(s => isHostile("player", s.owner) && s.hp > 0 && Math.hypot(s.x - cx, s.y - cy) <= radius);
   const defenses = structures.filter(s => {
     const def = BUILDING_DEFINITIONS[s.type];
     return Boolean(def?.weapons || s.type === "aaTower" || s.type === "wall" || s.type === "razorWire");
   });
-  const units = world.units.filter(u => u.owner === "enemy" && u.hp > 0 && Math.hypot(u.x - cx, u.y - cy) <= radius);
+  const units = world.units.filter(u => isHostile("player", u.owner) && u.hp > 0 && Math.hypot(u.x - cx, u.y - cy) <= radius);
   const hqs = structures.filter(s => s.type === "hq");
   return {
     x: cx, y: cy,
@@ -426,7 +438,7 @@ function findNearbyDeposit(world, deposit, x, y) {
 
 /** 選擇礦井／煉礦場要開採的資源。 */
 export function setBuildingOutput(world, buildingId, resource) {
-  const building = world.structures.find(item => item.id === buildingId && (item.owner === "player" || item.owner === "enemy"));
+  const building = world.structures.find(item => item.id === buildingId && OWNERS.includes(item.owner));
   const outputs = building && BUILDING_DEFINITIONS[building.type]?.extractor?.outputs;
   if (!outputs || !(resource in outputs)) return { ok: false, reason: "此建築無法開採該資源。" };
   const previous = building.output;
@@ -537,7 +549,7 @@ export function repairBuilding(world, buildingId, owner = "player") {
 }
 
 export function createTransferOrder(world, fromId, toId, resource, amount, options = {}) {
-  const from = world.structures.find(item => item.id === fromId && (item.owner === "player" || item.owner === "enemy"));
+  const from = world.structures.find(item => item.id === fromId && OWNERS.includes(item.owner));
   const to = world.structures.find(item => item.id === toId);
   if (to && from && to.owner !== from.owner) return { ok: false, reason: "只能在同一陣營的建築之間調撥。" };
   const quantity = Math.floor(Number(amount));
@@ -560,7 +572,7 @@ export function createTransferOrder(world, fromId, toId, resource, amount, optio
 }
 
 export function createAutoRoute(world, fromId, toId, resource, options = {}) {
-  const from = world.structures.find(item => item.id === fromId && (item.owner === "player" || item.owner === "enemy"));
+  const from = world.structures.find(item => item.id === fromId && OWNERS.includes(item.owner));
   const to = world.structures.find(item => item.id === toId && item.hp > 0);
   if (!from || !to || from === to || from.owner !== to.owner || !RESOURCE_DEFINITIONS[resource]) {
     return { ok: false, reason: "自動路線來源、目的地或資源無效。" };
@@ -758,13 +770,12 @@ export function advanceWorld(world, dt) {
 }
 
 function enemyInUnitRange(world, unit) {
-  const foeOwner = unit.owner === "player" ? "enemy" : "player";
   const range = (unit.range || 3) + 1e-9;
   for (const u of world.units) {
-    if (u.owner === foeOwner && u.hp > 0 && Math.hypot(u.x - unit.x, u.y - unit.y) <= range) return u;
+    if (isHostile(unit.owner, u.owner) && u.hp > 0 && Math.hypot(u.x - unit.x, u.y - unit.y) <= range) return u;
   }
   for (const s of world.structures) {
-    if (s.owner === foeOwner && s.hp > 0 && Math.hypot(s.x - unit.x, s.y - unit.y) <= range) return s;
+    if (isHostile(unit.owner, s.owner) && s.hp > 0 && Math.hypot(s.x - unit.x, s.y - unit.y) <= range) return s;
   }
   return null;
 }
@@ -906,7 +917,7 @@ function resolveNode(world, building, deposit) {
   return building.node;
 }
 
-const OWNERS = ["player", "enemy"];
+const OWNERS = ["player", "enemy", "rival"];
 /** 玩家適用政策；敵方只套用基礎規則。 */
 const viewOf = (world, building) => (building.owner === "player" ? world : world.enemyView);
 
@@ -1095,35 +1106,51 @@ function advanceTransfers(world, dt) {
 }
 
 function updateCaptures(world, dt = 0) {
-  const playerHq = world.structures.find(item => item.id === "hq-player" && item.hp > 0);
   for (const structure of world.structures) {
     if (structure.type !== "outpost") continue;
-    if (structure.owner !== "player") {
-      if (world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - structure.x) + Math.abs(unit.y - structure.y) <= 1)) {
-        structure.owner = "player";
-        structure.outpostTimer = 0;
-        setCellOwner(world, structure.x, structure.y, "player");
+    const adjOwners = new Set();
+    for (const unit of world.units) {
+      if (unit.hp > 0 && OWNERS.includes(unit.owner) && Math.abs(unit.x - structure.x) + Math.abs(unit.y - structure.y) <= 1) {
+        adjOwners.add(unit.owner);
       }
-    } else if (dt > 0 && playerHq) {
-      // 已佔領前哨每 5 秒穩定支援總部木頭、石頭與偵察技術點
-      structure.outpostTimer = (structure.outpostTimer || 0) + dt;
-      if (structure.outpostTimer >= 5) {
-        structure.outpostTimer -= 5;
-        if (canFit(playerHq, { wood: 3, stone: 2, techPoints: 1 })) {
-          playerHq.inventory.wood = (playerHq.inventory.wood || 0) + 3;
-          playerHq.inventory.stone = (playerHq.inventory.stone || 0) + 2;
-          playerHq.inventory.techPoints = (playerHq.inventory.techPoints || 0) + 1;
+    }
+    if (adjOwners.size === 1) {
+      const capturer = [...adjOwners][0];
+      if (structure.owner !== capturer) {
+        structure.owner = capturer;
+        structure.outpostTimer = 0;
+        setCellOwner(world, structure.x, structure.y, capturer);
+      }
+    }
+    if (dt > 0 && OWNERS.includes(structure.owner)) {
+      const ownerHq = world.structures.find(item => item.id === `hq-${structure.owner}` && item.hp > 0);
+      if (ownerHq) {
+        // 已佔領前哨每 5 秒穩定支援所屬總部木頭、石頭與技術點
+        structure.outpostTimer = (structure.outpostTimer || 0) + dt;
+        if (structure.outpostTimer >= 5) {
+          structure.outpostTimer -= 5;
+          if (canFit(ownerHq, { wood: 3, stone: 2, techPoints: 1 })) {
+            ownerHq.inventory.wood = (ownerHq.inventory.wood || 0) + 3;
+            ownerHq.inventory.stone = (ownerHq.inventory.stone || 0) + 2;
+            ownerHq.inventory.techPoints = (ownerHq.inventory.techPoints || 0) + 1;
+          }
         }
       }
     }
   }
-  for (const enemyHQ of world.structures.filter(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0)) {
-    if (!world.winner && world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - enemyHQ.x) + Math.abs(unit.y - enemyHQ.y) <= 1)) {
-      enemyHQ.owner = "player";
-      setCellOwner(world, enemyHQ.x, enemyHQ.y, "player");
-      if (!world.structures.some(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0)) {
+  for (const hq of [...world.structures]) {
+    if (hq.type !== "hq" || !isHostile("player", hq.owner) || hq.hp <= 0) continue;
+    if (world.winner) break;
+    const invader = world.units.find(u => u.hp > 0 && isHostile(u.owner, hq.owner) && Math.abs(u.x - hq.x) + Math.abs(u.y - hq.y) <= 1);
+    if (!invader) continue;
+    if (invader.owner === "player") {
+      hq.owner = "player";
+      setCellOwner(world, hq.x, hq.y, "player");
+      if (!world.structures.some(item => item.type === "hq" && isHostile("player", item.owner) && item.hp > 0)) {
         world.winner = "player";
       }
+    } else {
+      destroyBuilding(world, hq, invader.owner);
     }
   }
 }

@@ -7,7 +7,8 @@ import {
   getHQ, setBuildingOutput, getResourceFlowSummary, MAX_BUILDING_LEVEL
 } from "../src/simulation/world.js";
 import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
-import { UNIT_CAP, MAX_UNIT_CAP, UNIT_TYPES, createUnit, damageEntity, demolishBuilding, destroyBuilding, launchSortie, setAutoTrain, trainUnit, unitCapFor, unitCount } from "../src/simulation/combat.js";
+import { UNIT_CAP, MAX_UNIT_CAP, UNIT_TYPES, createUnit, damageEntity, demolishBuilding, destroyBuilding, isHostile, launchSortie, setAutoTrain, trainUnit, unitCapFor, unitCount } from "../src/simulation/combat.js";
+import { MAP_NODES, terrainAt } from "../src/data/map.js";
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
 import { iconNames } from "../src/ui/icons.js";
@@ -521,4 +522,52 @@ test("UX & Expansion: demolish 50% refund, dynamic barracks unit cap & HQ resour
   const flow = getResourceFlowSummary(world, "player");
   assert.ok(flow.rates.wood < 0, "auto-training infantry at barracks shows negative net wood");
   assert.ok(flow.drains.some(d => d.resource === "wood" && d.label.includes(b1.label)), "drain breakdown names barracks");
+});
+
+test("Three-way FFA mode, smarter multi-unit/defense AI, richer map & rare resource rates", () => {
+  // 1. Three-way FFA spawns player, enemy (red) and rival (purple) with independent power & mutual hostility
+  const ffa = createWorld({ enemyAI: true, threeWay: true });
+  const enemyHq = ffa.structures.find(s => s.owner === "enemy" && s.type === "hq");
+  const rivalHq = ffa.structures.find(s => s.owner === "rival" && s.type === "hq");
+  assert.ok(enemyHq && rivalHq && ffa.rivalAi, "threeWay spawns both enemy and rival HQs + rivalAi");
+  assert.equal(isHostile("player", "enemy"), true);
+  assert.equal(isHostile("player", "rival"), true);
+  assert.equal(isHostile("enemy", "rival"), true);
+  assert.equal(isHostile("player", "neutral"), false);
+
+  // Enemy and rival units fight each other cleanly; destroying one AI HQ leaves battle going until both fall
+  const redUnit = createUnit("red-1", "紅兵", 20, 10, "enemy");
+  const purpleUnit = createUnit("pur-1", "紫兵", 21, 10, "rival");
+  purpleUnit.hp = 4;
+  ffa.units.push(redUnit, purpleUnit);
+  run(ffa, 1.5);
+  assert.equal(ffa.units.includes(purpleUnit), false, "enemy and rival fight each other");
+
+  damageEntity(ffa, rivalHq, 99999);
+  assert.equal(ffa.winner, null, "defeating rival keeps match running while enemy HQ stands");
+  damageEntity(ffa, enemyHq, 99999);
+  assert.equal(ffa.winner, "player", "defeating both hostile factions wins threeWay match");
+
+  // 2. Smarter AI: vein-aware building, intruder defense recall & base repair
+  const smart = createWorld({ enemyAI: true, threeWay: true });
+  const rHq = smart.structures.find(s => s.owner === "rival" && s.type === "hq");
+  rHq.inventory.wood = 2000;
+  rHq.inventory.stone = 2000;
+  rHq.inventory.iron = 2000;
+  rHq.inventory.copper = 1000;
+  rHq.hp = 500;
+  const defender = createUnit("r-def", "紫兵", rHq.x + 1, rHq.y, "rival");
+  const intruder = createUnit("p-atk", "偵察", rHq.x + 6, rHq.y, "player");
+  smart.units.push(defender, intruder);
+  smart.rivalAi.timer = 1.95;
+  run(smart, 3);
+  assert.ok(rHq.hp > 500, "AI repairs damaged HQ when resources allow");
+  assert.ok(defender.path.length > 0 || defender.targetId === intruder.id || !smart.units.includes(intruder), "AI recalls nearby idle force to intercept intruder");
+
+  // 3. Richer mineral deposits, faster rare mining & diverse terrain biomes
+  assert.ok(MAP_NODES.length >= 10, "starter battlefield includes 10+ mineral deposits");
+  assert.ok(BUILDING_DEFINITIONS.refinery.extractor.outputs.titanium >= 1.0, "refinery rare metal rate boosted");
+  const terrains = new Set();
+  for (let y = 0; y < 32; y++) for (let x = 0; x < 48; x++) terrains.add(terrainAt(x, y));
+  assert.equal(terrains.size, 3, "start zone has plain, rough and water biome variety");
 });

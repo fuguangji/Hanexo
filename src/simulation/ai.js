@@ -1,20 +1,21 @@
 import { BUILDING_DEFINITIONS, RECIPES } from "./economy.js";
-import { UNIT_CAP, launchSortie, trainUnit, unitCount } from "./combat.js";
+import { UNIT_TYPES, isHostile, launchSortie, trainUnit, unitCapFor, unitCount } from "./combat.js";
 import { isWalkable } from "./grid.js";
 import { EXTRA, EXTRA_INTERVAL, PLAN } from "../data/ai-plan.js";
 import { acceptsResource } from "./tech.js";
 import {
-  addProductionJob, buildAt, checkBuild, createTransferOrder, getUpgradeCost, issueMove, setBuildingOutput, upgradeBuilding
+  addProductionJob, buildAt, checkBuild, createTransferOrder, getUpgradeCost,
+  issueMove, repairBuilding, setBuildingOutput, upgradeBuilding
 } from "./world.js";
 
 /**
- * 敵方 AI：和玩家走同一套規則經營工業（礦井、發電、工廠、攻擊站、防空、機場與訓練單位），
- * 但不受科技樹與政策限制。決策每 2 秒一次；所有數字皆為原型暫定值。
+ * 智慧型多陣營 AI（支援紅軍 enemy 與三方混戰紫軍 rival）。
+ * 依實際礦脈自動找點、損毀重建、修護建築、多兵種混編、搶佔中立據點、遇襲回防與集火推進。
  */
 const TICK = 2;
 const FIRST_WAVE = 300;
-const MIN_WAVE_GAP = 75;
-const AI_MAX_UPGRADE_LEVEL = 2;
+const MIN_WAVE_GAP = 70;
+const AI_MAX_UPGRADE_LEVEL = 3;
 
 const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
@@ -24,97 +25,139 @@ const AMMO_STOCK = {
   flamethrower: { oil: 20, wood: 12 }, crossbow: { arrow: 30 }, gunTurret: { bullet: 40, steelBullet: 20 },
   aaTower: { missile: 12 }, airfield: { oil: 10, jet: 3 }
 };
+const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, missile: 20, jet: 6 };
+const RESERVE = { wood: 40, iron: 15, stone: 40 };
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function createAIState() {
-  return { timer: 0, wave: 0, waveTimer: FIRST_WAVE, planIndex: 0, extraIndex: 0, extraTimer: EXTRA_INTERVAL, builtExtra: 0, upgradeTimer: 110 };
+export function createAIState({ waveOffset = 0 } = {}) {
+  return {
+    timer: 0, wave: 0, waveTimer: FIRST_WAVE + waveOffset,
+    planIndex: 0, extraIndex: 0, extraTimer: EXTRA_INTERVAL,
+    builtExtra: 0, upgradeTimer: 95, outpostTimer: 45
+  };
 }
 
-const hqOf = world => world.structures.find(item => item.id === "hq-enemy" && item.hp > 0)
-  || world.structures.find(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0);
-const enemyHqsOf = world => world.structures.filter(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0);
+const hqsOf = (world, owner) => world.structures.filter(item => item.type === "hq" && item.owner === owner && item.hp > 0);
+const primaryHqOf = (world, owner) => world.structures.find(item => item.id === `hq-${owner}` && item.hp > 0) || hqsOf(world, owner)[0] || null;
 
 export function advanceAI(world, dt) {
-  const ai = world.ai;
-  if (!ai || world.winner) return;
+  if (world.winner) return;
+  if (world.ai) stepFactionAI(world, world.ai, "enemy", dt);
+  if (world.rivalAi) stepFactionAI(world, world.rivalAi, "rival", dt);
+}
+
+function stepFactionAI(world, ai, owner, dt) {
   ai.waveTimer -= dt;
   ai.extraTimer -= dt;
-  ai.upgradeTimer = (ai.upgradeTimer ?? 110) - dt;
+  ai.upgradeTimer = (ai.upgradeTimer ?? 95) - dt;
+  ai.outpostTimer = (ai.outpostTimer ?? 45) - dt;
   ai.timer += dt;
   if (ai.timer < TICK) return;
   ai.timer -= TICK;
-  const hqs = enemyHqsOf(world);
+
+  const hqs = hqsOf(world, owner);
   if (!hqs.length) return;
   const primary = hqs[0];
-  build(world, ai, primary);
-  setupJobs(world);
-  for (const hq of hqs) supply(world, hq);
-  maybeUpgrade(world, ai, primary);
-  train(world, ai, hqs);
-  attack(world, ai);
+
+  build(world, ai, owner, primary, hqs);
+  setupJobs(world, owner, primary);
+  for (const hq of hqs) supply(world, owner, hq);
+  maintainBase(world, ai, owner, primary);
+  train(world, ai, owner, hqs);
+  commandForces(world, ai, owner, hqs);
 }
 
-function findSpot(world, entry, anchorHq = null) {
-  const ox = anchorHq ? anchorHq.x - 43 : 0;
-  const oy = anchorHq ? anchorHq.y - 16 : 0;
-  const ax = entry.at[0] + ox;
-  const ay = entry.at[1] + oy;
-  for (let radius = 0; radius <= 6; radius++) {
+function findSpotNear(world, type, anchorX, anchorY, owner, anchorHqId, maxRadius = 6) {
+  for (let radius = 0; radius <= maxRadius; radius++) {
     for (let dy = -radius; dy <= radius; dy++) {
       for (let dx = -radius; dx <= radius; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dy)) !== radius) continue;
-        const x = ax + dx;
-        const y = ay + dy;
-        if (checkBuild(world, entry.type, x, y, "enemy", anchorHq?.id).ok) return { x, y };
+        const x = anchorX + dx;
+        const y = anchorY + dy;
+        if (checkBuild(world, type, x, y, owner, anchorHqId).ok) return { x, y };
       }
     }
   }
   return null;
 }
 
-function place(world, entry, anchorHq = null) {
-  const hq = anchorHq || hqOf(world);
+function findSpot(world, entry, owner, anchorHq = null) {
+  const def = BUILDING_DEFINITIONS[entry.type];
+  if (def?.extractor?.kind === "deposit" && anchorHq) {
+    // 依真實礦脈座標放置金屬礦井／煉礦場，不依賴固定寫死座標。
+    const veins = world.resourceNodes
+      .filter(n => n.type === def.extractor.deposit && n.amount > 0 && distance(n, anchorHq) <= 22)
+      .sort((a, b) => distance(a, anchorHq) - distance(b, anchorHq));
+    for (const vein of veins.slice(0, 3)) {
+      const spot = findSpotNear(world, entry.type, vein.x, vein.y, owner, anchorHq.id, 3);
+      if (spot) return spot;
+    }
+  }
+  const ox = anchorHq ? anchorHq.x - 43 : 0;
+  const oy = anchorHq ? anchorHq.y - 16 : 0;
+  return findSpotNear(world, entry.type, entry.at[0] + ox, entry.at[1] + oy, owner, anchorHq?.id, 6);
+}
+
+function place(world, entry, owner, anchorHq = null) {
+  const hq = anchorHq || primaryHqOf(world, owner);
+  if (!hq) return "skip";
   const affordable = Object.entries(BUILDING_DEFINITIONS[entry.type].cost).every(([resource, amount]) => (hq.inventory[resource] || 0) >= amount);
   if (!affordable) return "wait";
-  const spot = findSpot(world, entry, anchorHq);
+  const spot = findSpot(world, entry, owner, anchorHq);
   if (!spot) return "skip";
-  const result = buildAt(world, entry.type, spot.x, spot.y, "enemy", hq.id);
+  const result = buildAt(world, entry.type, spot.x, spot.y, owner, hq.id);
   if (!result.ok) return "wait";
   if (entry.output) setBuildingOutput(world, result.building.id, entry.output);
   return "ok";
 }
 
-function build(world, ai, primary) {
-  const hqs = enemyHqsOf(world);
+function rebuildCoreIfLost(world, ai, owner, primary) {
+  if (ai.planIndex < 4) return false;
+  const owned = world.structures.filter(s => s.owner === owner && s.hp > 0);
+  if (!owned.some(s => s.type === "thermalPlant")) {
+    return place(world, { type: "thermalPlant", at: [45, 13] }, owner, primary) === "ok";
+  }
+  if (!owned.some(s => s.type === "commonMine" && s.output === "wood")) {
+    return place(world, { type: "commonMine", output: "wood", at: [41, 13] }, owner, primary) === "ok";
+  }
+  if (!owned.some(s => s.type === "commonMine" && s.output === "oil")) {
+    return place(world, { type: "commonMine", output: "oil", at: [41, 19] }, owner, primary) === "ok";
+  }
+  if (ai.planIndex >= 8 && !owned.some(s => s.type === "barracks")) {
+    return place(world, { type: "barracks", at: [40, 16] }, owner, primary) === "ok";
+  }
+  return false;
+}
+
+function build(world, ai, owner, primary, hqs) {
+  if (rebuildCoreIfLost(world, ai, owner, primary)) return;
   if (ai.planIndex < PLAN.length) {
-    const outcome = place(world, PLAN[ai.planIndex], primary);
-    if (outcome !== "wait") ai.planIndex += 1; // 放不下的項目直接跳過，避免卡死
+    const outcome = place(world, PLAN[ai.planIndex], owner, primary);
+    if (outcome !== "wait") ai.planIndex += 1;
   } else if (ai.extraTimer <= 0) {
     const entry = EXTRA[ai.extraIndex % EXTRA.length];
-    const outcome = place(world, entry, primary);
+    const outcome = place(world, entry, owner, primary);
     if (outcome !== "wait") { ai.extraIndex += 1; ai.extraTimer = EXTRA_INTERVAL; }
   }
-  // 多敵營模式：北、南要塞各自依自身進度獨立擴張基地
   for (const hq of hqs) {
     if (hq === primary) continue;
     const idx = hq.aiPlanIndex || 0;
     if (idx < PLAN.length) {
-      const outcome = place(world, PLAN[idx], hq);
+      const outcome = place(world, PLAN[idx], owner, hq);
       if (outcome !== "wait") hq.aiPlanIndex = idx + 1;
     }
   }
 }
 
-function setupJobs(world) {
+function setupJobs(world, owner, hq) {
   for (const building of world.structures) {
-    if (building.owner !== "enemy" || building.jobs.length || !JOBS[building.type]) continue;
+    if (building.owner !== owner || building.jobs.length || !JOBS[building.type]) continue;
     const recipes = JOBS[building.type];
     for (const id of recipes) addProductionJob(world, building.id, id);
     for (const job of building.jobs) job.allocation = Math.floor(100 / recipes.length);
   }
-  // 成品庫存夠多就暫停，避免把木頭、鐵耗光。
-  const hq = hqOf(world);
   for (const building of world.structures) {
-    if (building.owner !== "enemy" || !JOBS[building.type]) continue;
+    if (building.owner !== owner || !JOBS[building.type]) continue;
     const base = Math.floor(100 / JOBS[building.type].length);
     for (const job of building.jobs) {
       const product = Object.keys(RECIPES[job.recipeId].outputs)[0];
@@ -122,19 +165,26 @@ function setupJobs(world) {
     }
   }
 }
-const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, missile: 20, jet: 6 };
 
-function maybeUpgrade(world, ai, hq) {
+function maintainBase(world, ai, owner, hq) {
+  if (!hq) return;
+  // 受損建築優先修補（保留基礎儲備）
+  const damaged = world.structures
+    .filter(s => s.owner === owner && s.hp > 0 && s.hp < s.maxHp * 0.85)
+    .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
+  if (damaged && (hq.inventory.wood || 0) > RESERVE.wood + 12 && (hq.inventory.stone || 0) > RESERVE.stone + 8) {
+    repairBuilding(world, damaged.id, owner);
+  }
   if (ai.planIndex < 8 || ai.upgradeTimer > 0) return;
   const targets = world.structures
-    .filter(s => s.owner === "enemy" && s.hp > 0 && s.level < AI_MAX_UPGRADE_LEVEL && ["hq", "aaTower", "gunTurret", "thermalPlant"].includes(s.type))
+    .filter(s => s.owner === owner && s.hp > 0 && s.level < AI_MAX_UPGRADE_LEVEL && ["hq", "aaTower", "gunTurret", "thermalPlant", "barracks"].includes(s.type))
     .sort((a, b) => a.level - b.level);
   for (const target of targets) {
     const cost = getUpgradeCost(target);
     if (!cost) continue;
     const spare = Object.entries(cost).every(([r, n]) => (hq.inventory[r] || 0) >= n + (RESERVE[r] || 0));
-    if (spare && upgradeBuilding(world, target.id, "enemy").ok) {
-      ai.upgradeTimer = 110;
+    if (spare && upgradeBuilding(world, target.id, owner).ok) {
+      ai.upgradeTimer = 90;
       return;
     }
   }
@@ -156,11 +206,10 @@ function pending(world, buildingId, resource) {
     .reduce((sum, order) => sum + order.amount, 0);
 }
 
-/** 以總部為集散點：多餘的產出送回總部，缺少的原料與彈藥從總部補給。 */
-function supply(world, hq) {
+function supply(world, owner, hq) {
   for (const building of world.structures) {
-    if (building.owner !== "enemy" || building.type === "hq" || building.hp <= 0) continue;
-    if (world.multiEnemy && Math.hypot(building.x - hq.x, building.y - hq.y) > 16) continue;
+    if (building.owner !== owner || building.type === "hq" || building.hp <= 0) continue;
+    if (world.multiEnemy && distance(building, hq) > 16) continue;
     for (const [resource, amount] of Object.entries(building.inventory)) {
       if (amount >= 4 && !acceptsResource(world.enemyView, building.type, resource)) {
         createTransferOrder(world, building.id, hq.id, resource, Math.floor(amount));
@@ -174,53 +223,110 @@ function supply(world, hq) {
     }
   }
 }
-// 總部保留的建造／訓練用量，避免補給把它們抽乾。
-const RESERVE = { wood: 40, iron: 15, stone: 40 };
 
-function train(world, ai, hqs = enemyHqsOf(world)) {
-  const cap = world.multiEnemy ? Math.min(16, 4 + ai.wave * 2) : Math.min(10, 2 + ai.wave);
-  if (ai.planIndex < 7 || unitCount(world, "enemy") >= cap) return;
-  for (const hq of hqs) {
-    if (!hq.training && unitCount(world, "enemy") < cap) trainUnit(world, "enemy", "infantry", hq.id);
+function chooseUnitKind(world, owner, hq, army) {
+  const hasDamaged = world.structures.some(s => s.owner === owner && s.hp > 0 && s.hp < s.maxHp * 0.9);
+  const engineers = army.filter(u => u.kind === "engineerBot").length;
+  if (hasDamaged && engineers < 1 && (hq.inventory.wood || 0) >= 25 && (hq.inventory.iron || 0) >= 30) {
+    return "engineerBot";
+  }
+  const copper = hq.inventory.copper || 0;
+  const arties = army.filter(u => u.kind === "artillery").length;
+  const vanguards = army.filter(u => u.kind === "vanguard").length;
+  if (copper >= 25 && arties < Math.max(1, Math.floor(army.length / 4)) && (hq.inventory.wood || 0) >= 45 && (hq.inventory.iron || 0) >= 40) {
+    return "artillery";
+  }
+  if (copper >= 20 && vanguards < Math.max(1, Math.floor(army.length / 3)) && (hq.inventory.wood || 0) >= 20 && (hq.inventory.iron || 0) >= 45) {
+    return "vanguard";
+  }
+  return "infantry";
+}
+
+function train(world, ai, owner, hqs) {
+  const maxCap = unitCapFor(world, owner);
+  const cap = ai.wave === 0
+    ? (world.multiEnemy || world.threeWay ? 4 : 4)
+    : Math.min(maxCap, (world.multiEnemy || world.threeWay ? 6 : 4) + ai.wave * 2);
+  if (ai.planIndex < 7 || unitCount(world, owner) >= cap) return;
+  const army = world.units.filter(u => u.owner === owner && u.hp > 0);
+  const trainers = world.structures.filter(s => s.owner === owner && s.hp > 0 && (s.type === "barracks" || s.type === "hq"));
+  const primary = hqs[0];
+  for (const trainer of trainers) {
+    if (trainer.training || unitCount(world, owner) >= cap) continue;
+    const kind = ai.wave >= 1 ? chooseUnitKind(world, owner, primary, army) : "infantry";
+    if (!trainUnit(world, owner, kind, trainer.id).ok && kind !== "infantry") {
+      trainUnit(world, owner, "infantry", trainer.id);
+    }
   }
 }
 
-const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-
-function nearestPlayerTarget(world, unit) {
+function pickBestTarget(world, owner, unit) {
   let best = null;
-  let bestDistance = Infinity;
+  let bestScore = Infinity;
+  const preferArtilleryTargets = unit.kind === "artillery";
   for (const entity of [...world.units, ...world.structures]) {
-    if (entity.owner !== "player" || entity.hp <= 0) continue;
-    const d = distance(unit, entity);
-    if (d < bestDistance) { best = entity; bestDistance = d; }
+    if (!isHostile(owner, entity.owner) || entity.hp <= 0) continue;
+    let score = distance(unit, entity);
+    if (entity.type === "hq") score -= 3;
+    else if (preferArtilleryTargets && BUILDING_DEFINITIONS[entity.type]?.station) score -= 4;
+    else if (entity.type === "wall" || entity.type === "razorWire") score += 4;
+    if (score < bestScore) { best = entity; bestScore = score; }
   }
   return best;
 }
 
-function attack(world, ai) {
-  const army = world.units.filter(unit => unit.owner === "enemy");
+function commandForces(world, ai, owner, hqs) {
+  const army = world.units.filter(unit => unit.owner === owner && unit.hp > 0);
+
+  // 1. 基地遭敵襲時優先調動閒置與就近單位回防清剿
+  const intruder = world.units.find(u => u.hp > 0 && isHostile(owner, u.owner) && hqs.some(hq => distance(u, hq) <= 12));
+  if (intruder) {
+    for (const unit of army) {
+      if (unit.kind === "engineerBot" || unit.stun > 0 || unit.path.length) continue;
+      if (unit.mission !== "attack" || distance(unit, intruder) <= 18) {
+        const spot = approachCell(world, unit, intruder);
+        if (spot) issueMove(world, [unit.id], spot.x, spot.y, { targetId: intruder.id });
+      }
+    }
+  }
+
+  // 2. 定期派小隊搶佔中立／敵對野外據點
+  if (ai.wave >= 1 && ai.outpostTimer <= 0 && !intruder) {
+    const outposts = world.structures
+      .filter(s => s.type === "outpost" && s.owner !== owner && s.hp > 0)
+      .sort((a, b) => distance(hqs[0], a) - distance(hqs[0], b));
+    const idleSquad = army.filter(u => !u.mission && !u.path.length && u.kind !== "engineerBot").slice(0, 2);
+    if (outposts.length && idleSquad.length) {
+      ai.outpostTimer = 45;
+      for (const u of idleSquad) {
+        const spot = approachCell(world, u, outposts[0]);
+        if (spot) issueMove(world, [u.id], spot.x, spot.y);
+      }
+    }
+  }
+
+  // 3. 集結成波次進攻＋空中出擊
   if (ai.waveTimer <= 0) {
-    if (army.length < 2) ai.waveTimer = 25;
+    const combatReady = army.filter(u => u.kind !== "engineerBot");
+    if (combatReady.length < 2) ai.waveTimer = 22;
     else {
       ai.wave += 1;
-      ai.waveTimer = Math.max(MIN_WAVE_GAP, 115 - ai.wave * 5);
-      for (const unit of army) unit.mission = "attack";
-      const airfield = world.structures.find(s => s.owner === "enemy" && s.type === "airfield" && s.hp > 0 && (s.inventory.jet || 0) >= 1);
+      ai.waveTimer = Math.max(MIN_WAVE_GAP, 110 - ai.wave * 6);
+      for (const unit of combatReady) unit.mission = "attack";
+      const airfield = world.structures.find(s => s.owner === owner && s.type === "airfield" && s.hp > 0 && (s.inventory.jet || 0) >= 1);
       if (airfield) launchSortie(world, airfield.id, "jet");
     }
   }
+
   for (const unit of army) {
     if (unit.aiMoveCd > 0) unit.aiMoveCd = Math.max(0, unit.aiMoveCd - TICK);
     if (unit.mission !== "attack" || unit.path.length || unit.stun > 0 || unit.aiMoveCd > 0) continue;
-    const target = nearestPlayerTarget(world, unit);
-    if (!target || distance(unit, target) <= unit.range) continue; // 已在射程內，原地交戰
-    // 建築格本身不可通行，所以往目標「靠敵方這一側」的空格前進。
+    const target = pickBestTarget(world, owner, unit);
+    if (!target || distance(unit, target) <= unit.range) continue;
     const spot = approachCell(world, unit, target);
-    if (spot && issueMove(world, [unit.id], spot.x, spot.y)) continue;
-    // 若目標被防禦城牆完全圍住無路可達，就近攻打外圍城牆或可接近的我方防線（限制最多檢查 4 座最近建築，避免大量尋路卡頓）
+    if (spot && issueMove(world, [unit.id], spot.x, spot.y, target.type ? { targetId: target.id } : {})) continue;
     let routed = false;
-    const blockers = world.structures.filter(s => s.owner === "player" && s.hp > 0).sort((a, b) => distance(unit, a) - distance(unit, b)).slice(0, 4);
+    const blockers = world.structures.filter(s => isHostile(owner, s.owner) && s.hp > 0).sort((a, b) => distance(unit, a) - distance(unit, b)).slice(0, 4);
     for (const blocker of blockers) {
       const edge = approachCell(world, unit, blocker);
       if (edge && issueMove(world, [unit.id], edge.x, edge.y, { targetId: blocker.id })) { routed = true; break; }
@@ -232,7 +338,7 @@ function attack(world, ai) {
 function approachCell(world, unit, target) {
   let best = null;
   let bestDistance = Infinity;
-  const reach = Math.max(1, unit.range - 1);
+  const reach = Math.max(1, Math.floor((unit.range || 3) - 0.5));
   for (let dy = -reach; dy <= reach; dy++) {
     for (let dx = -reach; dx <= reach; dx++) {
       const x = target.x + dx;

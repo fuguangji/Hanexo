@@ -68,7 +68,8 @@ export const STATION_WEAPONS = Object.fromEntries(
 export const WIRE = BUILDING_DEFINITIONS.razorWire.contact;
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-const opponent = owner => (owner === "player" ? "enemy" : "player");
+export const isHostile = (a, b) => Boolean(a && b && a !== "neutral" && b !== "neutral" && a !== b);
+const HOSTILE_OWNERS = new Set(["player", "enemy", "rival"]);
 
 export function createUnit(id, name, x, y, owner = "player", kind = "infantry") {
   const spec = UNIT_TYPES[kind] || UNIT_TYPES.infantry;
@@ -98,13 +99,13 @@ function nearestTarget(world, owner, origin, range, unitsOnly = false) {
   let best = null;
   let bestDistance = Infinity;
   for (const unit of world.units) {
-    if (unit.owner !== opponent(owner) || unit.hp <= 0) continue;
+    if (!isHostile(owner, unit.owner) || unit.hp <= 0) continue;
     const d = distance(origin, unit);
     if (d <= range + 1e-9 && d < bestDistance) { best = unit; bestDistance = d; }
   }
   if (best || unitsOnly) return best;
   for (const structure of world.structures) {
-    if (structure.owner !== opponent(owner) || structure.hp <= 0) continue;
+    if (!isHostile(owner, structure.owner) || structure.hp <= 0) continue;
     const d = distance(origin, structure);
     if (d <= range + 1e-9 && d < bestDistance) { best = structure; bestDistance = d; }
   }
@@ -115,21 +116,22 @@ const isUnit = target => "path" in target;
 const isAircraft = target => "kind" in target && "homeId" in target;
 
 /** 對單位、飛機或建築造成傷害，回傳是否被摧毀。 */
-export function damageEntity(world, target, amount, pierce = 0) {
+export function damageEntity(world, target, amount, pierce = 0, attackerOwner = null) {
   const armor = isUnit(target) || isAircraft(target) ? (target.armor || 0) : buildingArmor(target.type);
   const dmg = Math.max(1, amount - Math.max(0, armor - pierce));
   target.hp -= dmg;
   if (target.owner === "player" && !isUnit(target) && !isAircraft(target)) {
     pushCombatEvent(world, { kind: "underAttack", x: target.x, y: target.y });
   }
-  addBurst(world, target.x, target.y, isUnit(target) ? 0.45 : 0.65, target.owner === "enemy" ? "#ff9d52" : "#e0624a");
+  addBurst(world, target.x, target.y, isUnit(target) ? 0.45 : 0.65,
+    target.owner === "player" ? "#e0624a" : target.owner === "rival" ? "#b57edc" : "#ff9d52");
   if (target.hp > 0) return false;
   target.hp = 0;
   addBurst(world, target.x, target.y, isUnit(target) ? 0.95 : 1.35, "#ffd066");
   pushCombatEvent(world, { kind: "explode", x: target.x, y: target.y });
   if (isAircraft(target)) killAircraft(world, target);
-  else if (isUnit(target)) killUnit(world, unitOrTarget(target));
-  else destroyBuilding(world, target);
+  else if (isUnit(target)) killUnit(world, unitOrTarget(target), attackerOwner);
+  else destroyBuilding(world, target, attackerOwner);
   return true;
 }
 
@@ -140,27 +142,27 @@ function killAircraft(world, craft) {
   world.aircraft = world.aircraft.filter(item => item !== craft);
 }
 
-function killUnit(world, unit) {
+function killUnit(world, unit, attackerOwner = null) {
   world.units = world.units.filter(item => item !== unit);
   world.selectedUnitIds = world.selectedUnitIds.filter(id => id !== unit.id);
   const hq = world.structures.find(item => item.id === "hq-player");
   // 以戰養戰：擊敗敵軍單位可回收戰場物資
-  if (unit.owner === "enemy" && hq && hq.hp > 0) {
+  if (isHostile("player", unit.owner) && (!attackerOwner || attackerOwner === "player") && hq && hq.hp > 0) {
     hq.inventory.wood = (hq.inventory.wood || 0) + 5;
     hq.inventory.iron = (hq.inventory.iron || 0) + 4;
   }
   // 政策「急速冷凍保存」：帶冷凍效果而死亡的敵人提供其血量 10% 的技術點。
-  if (unit.owner === "enemy" && unit.frozen > 0 && policyActive(world, "cryoRecycle") && hq) {
+  if (isHostile("player", unit.owner) && (!attackerOwner || attackerOwner === "player") && unit.frozen > 0 && policyActive(world, "cryoRecycle") && hq) {
     hq.inventory.techPoints = (hq.inventory.techPoints || 0) + unit.maxHp * 0.1;
   }
 }
 
-export function destroyBuilding(world, building) {
+export function destroyBuilding(world, building, attackerOwner = null) {
   if (building.type === "hq" && building.owner === "player") {
-    world.winner = "enemy";
+    world.winner = attackerOwner || "enemy";
     return;
   }
-  if (building.owner === "enemy") {
+  if (isHostile("player", building.owner) && (!attackerOwner || attackerOwner === "player")) {
     const hq = world.structures.find(item => item.id === "hq-player" && item.hp > 0);
     if (hq) {
       const bonus = building.type === "hq"
@@ -178,8 +180,8 @@ export function destroyBuilding(world, building) {
     world.autoRoutes = world.autoRoutes.filter(route => route.fromId !== building.id && route.toId !== building.id);
   }
   if (world.selectedBuildingId === building.id) world.selectedBuildingId = null;
-  if (building.type === "hq" && building.owner === "enemy") {
-    const remaining = world.structures.filter(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0);
+  if (building.type === "hq" && isHostile("player", building.owner)) {
+    const remaining = world.structures.filter(item => item.type === "hq" && isHostile("player", item.owner) && item.hp > 0);
     if (!remaining.length) world.winner = "player";
     else pushCombatEvent(world, { kind: "hqDown", label: building.label, remaining: remaining.length });
   }
@@ -251,14 +253,14 @@ function fireStation(world, building, weapons) {
   }
   for (const victim of victims) {
     if (ammo.stun && isUnit(victim)) victim.stun = Math.max(victim.stun, ammo.stun);
-    damageEntity(world, victim, ammo.damage * levelBoost, ammo.pierce || 0);
+    damageEntity(world, victim, ammo.damage * levelBoost, ammo.pierce || 0, building.owner);
   }
 }
 
 function advanceWire(world, building, dt) {
   building.cd -= dt;
   if (building.cd > 0) return;
-  const targets = world.units.filter(unit => unit.owner === opponent(building.owner) && Math.max(Math.abs(unit.x - building.x), Math.abs(unit.y - building.y)) <= 1);
+  const targets = world.units.filter(unit => isHostile(building.owner, unit.owner) && Math.max(Math.abs(unit.x - building.x), Math.abs(unit.y - building.y)) <= 1);
   if (!targets.length) return;
   building.cd = WIRE.interval;
   const chip = building.owner === "player" && policyActive(world, "coolingChip") && (world.powers?.[building.owner]?.satisfaction ?? 1) > 0.25;
@@ -273,7 +275,7 @@ function advanceWire(world, building, dt) {
       unit.stun = Math.max(unit.stun, WIRE.freeze * mult);
     }
     addEffect(world, building, unit, "razorWire");
-    damageEntity(world, unit, WIRE.damage * mult * levelBoost, 0);
+    damageEntity(world, unit, WIRE.damage * mult * levelBoost, 0, building.owner);
   }
 }
 
@@ -287,7 +289,7 @@ function advanceAntiAir(world, building, dt) {
   let best = null;
   let bestDist = Infinity;
   for (const craft of world.aircraft || []) {
-    if (craft.owner !== opponent(building.owner) || craft.hp <= 0 || craft.uninterceptable) continue;
+    if (!isHostile(building.owner, craft.owner) || craft.hp <= 0 || craft.uninterceptable) continue;
     const d = distance(building, craft);
     if (d <= range + 1e-9 && d < bestDist) { best = craft; bestDist = d; }
   }
@@ -298,7 +300,7 @@ function advanceAntiAir(world, building, dt) {
   const baseDmg = 36 * (1 + ((building.level || 1) - 1) * 0.15);
   const dmg = brute ? baseDmg * 1.75 : baseDmg;
   addEffect(world, building, best, "aaTower");
-  damageEntity(world, best, dmg, 1);
+  damageEntity(world, best, dmg, 1, building.owner);
 }
 
 export function launchSortie(world, baseBuildingId, kind, target = null, { randomFn = Math.random } = {}) {
@@ -391,18 +393,20 @@ export function launchSortie(world, baseBuildingId, kind, target = null, { rando
 }
 
 function defaultAirTarget(world, base) {
-  const enemyHq = world.structures.find(s => s.owner === opponent(base.owner) && s.hp > 0);
+  const enemyHq = world.structures
+    .filter(s => s.type === "hq" && isHostile(base.owner, s.owner) && s.hp > 0)
+    .sort((a, b) => distance(base, a) - distance(base, b))[0]
+    || world.structures.find(s => isHostile(base.owner, s.owner) && s.hp > 0);
   if (enemyHq) return { x: enemyHq.x, y: enemyHq.y };
   return { x: base.x + (base.owner === "player" ? 12 : -12), y: base.y };
 }
 
 function nearestAirMissionTarget(world, craft) {
-  const foes = opponent(craft.owner);
   let best = null;
   let bestDist = Infinity;
   if (craft.targetsAir) {
     for (const enemyAir of world.aircraft || []) {
-      if (enemyAir.owner !== foes || enemyAir.hp <= 0 || enemyAir.uninterceptable) continue;
+      if (!isHostile(craft.owner, enemyAir.owner) || enemyAir.hp <= 0 || enemyAir.uninterceptable) continue;
       const d = distance(craft, enemyAir);
       if (d <= craft.range + 1e-9 && d < bestDist) { best = enemyAir; bestDist = d; }
     }
@@ -411,7 +415,7 @@ function nearestAirMissionTarget(world, craft) {
   if (!craft.targetsGround) return null;
   if (craft.preferBuildings) {
     for (const s of world.structures) {
-      if (s.owner !== foes || s.hp <= 0) continue;
+      if (!isHostile(craft.owner, s.owner) || s.hp <= 0) continue;
       const d = distance(craft, s);
       if (d <= craft.range + 1e-9 && d < bestDist) { best = s; bestDist = d; }
     }
@@ -483,7 +487,7 @@ export function advanceAircraft(world, dt) {
         for (const victim of victims) {
           if (craft.empLoaded && isUnit(victim)) victim.stun = Math.max(victim.stun, 2.5);
           if (craft.radiationDmg > 0 && isUnit(victim)) victim.radiation = Math.max(victim.radiation || 0, 4);
-          damageEntity(world, victim, craft.damage, 2);
+          damageEntity(world, victim, craft.damage, 2, craft.owner);
         }
       }
     }
@@ -505,7 +509,7 @@ export function advanceCombat(world, dt) {
     }
     if (unit.hp <= 0 || unit.stun > 0 || unit.cd > 0) continue;
     let target = unit.targetId
-      ? ([...world.units, ...world.structures].find(e => e.id === unit.targetId && e.owner === opponent(unit.owner) && e.hp > 0) || null)
+      ? ([...world.units, ...world.structures].find(e => e.id === unit.targetId && isHostile(unit.owner, e.owner) && e.hp > 0) || null)
       : null;
     if (unit.targetId && !target) unit.targetId = null;
     if (target && distance(unit, target) > unit.range + 1e-9) target = null;
@@ -517,19 +521,19 @@ export function advanceCombat(world, dt) {
     const victims = [target];
     if (unit.splash > 0) {
       for (const foe of world.units) {
-        if (foe !== target && foe.owner === opponent(unit.owner) && foe.hp > 0 && distance(foe, target) <= unit.splash + 1e-9) {
+        if (foe !== target && isHostile(unit.owner, foe.owner) && foe.hp > 0 && distance(foe, target) <= unit.splash + 1e-9) {
           victims.push(foe);
         }
       }
     }
     for (const victim of victims) {
       const amt = victim === target ? unit.damage : Math.max(1, unit.damage * 0.55);
-      damageEntity(world, victim, amt, unit.pierce || 0);
+      damageEntity(world, victim, amt, unit.pierce || 0, unit.owner);
     }
   }
   for (const building of [...world.structures]) {
     if (building.surgeTimer > 0) building.surgeTimer = Math.max(0, building.surgeTimer - dt);
-    if (building.hp <= 0 || (building.owner !== "player" && building.owner !== "enemy")) continue;
+    if (building.hp <= 0 || !HOSTILE_OWNERS.has(building.owner)) continue;
     if (building.type === "razorWire") { advanceWire(world, building, dt); continue; }
     if (building.type === "aaTower") { advanceAntiAir(world, building, dt); continue; }
     const weapons = weaponsFor(world, building);
@@ -621,7 +625,7 @@ export function advanceTraining(world, dt) {
     const id = `unit-${world.nextEntityId++}`;
     const kind = trainer.training.kind || "infantry";
     const spec = UNIT_TYPES[kind] || UNIT_TYPES.infantry;
-    const label = trainer.owner === "player" ? spec.label : `敵方${spec.short}`;
+    const label = trainer.owner === "player" ? spec.label : `${trainer.owner === "rival" ? "紫軍" : "敵方"}${spec.short}`;
     world.units.push(createUnit(id, label, spot.x, spot.y, trainer.owner, kind));
     trainer.training = null;
     if (trainer.autoTrain) trainUnit(world, trainer.owner, trainer.autoTrain, trainer.id);

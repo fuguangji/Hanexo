@@ -49,13 +49,13 @@ const RAW_DEFINITIONS = {
   },
   metalMine: {
     ...MINE_BASE, label: "普通金屬礦井", glyph: "金", color: "#c58c69", cost: { wood: 40, stone: 30 }, power: 2, look: "mine", category: "extraction",
-    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, tungsten: 0.5, uranium: 0.4 } },
+    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, tungsten: 0.85, uranium: 0.5 } },
     note: "須在普通金屬礦 3 格內；選擇開採鐵、銅、鈾或鎢。"
   },
   refinery: {
-    ...MINE_BASE, label: "煉礦場", glyph: "煉", color: "#c8a0d0", cost: { wood: 60, stone: 60, iron: 20 }, power: 3, look: "refinery", category: "extraction",
-    extractor: { kind: "deposit", deposit: "rareMetal", inputs: { stone: 1 }, outputs: { lithium: 0.5, aluminum: 1, titanium: 0.5, chromium: 0.6, manganese: 0.8, magnesium: 0.8, zinc: 0.8, tungsten: 0.4 } },
-    note: "須在稀有金屬礦 3 格內；每產出 1 單位消耗 1 石頭，可選鋰、鋁、鈦、鉻、錳、鎂、鋅或鎢。"
+    ...MINE_BASE, capacity: 800, label: "煉礦場", glyph: "煉", color: "#c8a0d0", cost: { wood: 60, stone: 60, iron: 20 }, power: 3, look: "refinery", category: "extraction",
+    extractor: { kind: "deposit", deposit: "rareMetal", inputs: { stone: 1 }, outputs: { lithium: 1.0, aluminum: 1.4, titanium: 1.0, chromium: 1.1, manganese: 1.2, magnesium: 1.2, zinc: 1.2, tungsten: 0.9 } },
+    note: "須在稀有金屬礦 3 格內；每產出 1 單位消耗 1 石頭，高效率開採鋰、鋁、鈦、鉻、錳、鎂、鋅或鎢。"
   },
 
   // 能源（單一全域電網）
