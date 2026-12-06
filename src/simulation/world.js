@@ -54,6 +54,7 @@ export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAUL
     capturedCells: 0
   };
   world.cells = createCellView(world);
+  world.cellAt = (x, y) => getCell(world, x, y);
   // 敵方只套用基礎規則：不受玩家政策影響。
   world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   for (const structure of world.structures) {
@@ -69,22 +70,30 @@ export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAUL
 /** 供存檔還原使用：重建 world.cells Proxy 與 enemyView。 */
 export function attachWorldHelpers(world) {
   world.cells = createCellView(world);
+  world.cellAt = (x, y) => getCell(world, x, y);
   world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   return world;
 }
 
 /** 以 world.cells[y][x] 存取格子；區塊依需要延遲生成（地圖無邊界）。 */
 function createCellView(world) {
+  if (!world._cellRows) world._cellRows = new Map();
+  const rowCache = world._cellRows;
   return new Proxy({}, {
     get: (_, yKey) => {
       const y = Number(yKey);
       if (!Number.isInteger(y) || String(y) !== String(yKey)) return undefined;
-      return new Proxy({}, {
-        get: (_, xKey) => {
-          const x = Number(xKey);
-          return Number.isInteger(x) && String(x) === String(xKey) ? getCell(world, x, y) : undefined;
-        }
-      });
+      let row = rowCache.get(y);
+      if (!row) {
+        row = new Proxy({}, {
+          get: (_, xKey) => {
+            const x = Number(xKey);
+            return Number.isInteger(x) && String(x) === String(xKey) ? getCell(world, x, y) : undefined;
+          }
+        });
+        rowCache.set(y, row);
+      }
+      return row;
     }
   });
 }
@@ -762,6 +771,7 @@ function enemyInUnitRange(world, unit) {
 
 function advanceUnits(world, dt) {
   for (const unit of world.units) {
+    if (unit.repathCd > 0) unit.repathCd = Math.max(0, unit.repathCd - dt);
     if (unit.stun > 0) continue;
     // 通訊兵往返偵察流程
     if (unit.scout) {
@@ -798,7 +808,7 @@ function advanceUnits(world, dt) {
       }
     }
     // 工程機器人自動巡邏前往附近受損友方建築維修
-    if (unit.repairRate > 0 && !unit.path.length && !unit.targetId && !unit.attackMove) {
+    if (unit.repairRate > 0 && !unit.path.length && !unit.targetId && !unit.attackMove && !(unit.repathCd > 0)) {
       const adjacentDamaged = world.structures.some(s => s.owner === unit.owner && s.hp > 0 && s.hp < s.maxHp && Math.hypot(s.x - unit.x, s.y - unit.y) <= 2.8);
       if (!adjacentDamaged) {
         const damaged = world.structures
@@ -806,10 +816,9 @@ function advanceUnits(world, dt) {
           .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
         if (damaged) {
           const spot = approachSpot(world, unit, damaged) || findFormationSlot(world, damaged.x, damaged.y, unit.id, new Set());
-          if (spot) {
-            const p = findPath(world, unit, spot);
-            if (p.length) { unit.path = p; unit.state = "moving"; }
-          }
+          const p = spot ? findPath(world, unit, spot) : [];
+          if (p.length) { unit.path = p; unit.state = "moving"; }
+          else unit.repathCd = 0.8;
         }
       }
     }
@@ -824,9 +833,10 @@ function advanceUnits(world, dt) {
           unit.state = "idle";
           continue;
         }
-        if (!unit.path.length) {
+        if (!unit.path.length && !(unit.repathCd > 0)) {
           const spot = approachSpot(world, unit, tgt);
-          if (spot) unit.path = findPath(world, unit, spot);
+          unit.path = spot ? findPath(world, unit, spot) : [];
+          if (!unit.path.length) unit.repathCd = 0.8;
         }
       }
     }
@@ -838,9 +848,10 @@ function advanceUnits(world, dt) {
       if (Math.hypot(unit.attackDest.x - unit.x, unit.attackDest.y - unit.y) <= 1.5) {
         unit.attackMove = false;
         unit.attackDest = null;
-      } else {
+      } else if (!(unit.repathCd > 0)) {
         const spot = findFormationSlot(world, unit.attackDest.x, unit.attackDest.y, unit.id, new Set());
-        if (spot) unit.path = findPath(world, unit, spot);
+        unit.path = spot ? findPath(world, unit, spot) : [];
+        if (!unit.path.length) unit.repathCd = 0.8;
       }
     }
     if (!unit.path.length) {

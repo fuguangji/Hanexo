@@ -1,5 +1,6 @@
 import { BUILDING_DEFINITIONS, RESOURCE_NODE_DEFINITIONS } from "../simulation/economy.js";
-import { computeVisibleSet, isCellExplored } from "../simulation/vision.js";
+import { getVisionSources, isCellExplored } from "../simulation/vision.js";
+import { policyActive } from "../simulation/tech.js";
 import { PALETTE, drawStructure, drawResourceNode } from "./sprites.js";
 
 const TILE_SIZE = 28;
@@ -22,6 +23,45 @@ export function createRenderer(canvas) {
   let hoverCell = null;
   let buildPreview = null;
   let dirty = true;
+  let cachedVisionWorld = null;
+  let cachedVisionSources = null;
+  let cachedVisionNet = false;
+  let cachedVisible = null;
+
+  function visibleSetFor(world) {
+    const net = policyActive(world, "nationalNet");
+    const sources = getVisionSources(world, "player");
+    if (cachedVisionWorld === world && cachedVisible && cachedVisionNet === net
+      && cachedVisionSources && cachedVisionSources.length === sources.length) {
+      let same = true;
+      for (let i = 0; i < sources.length; i++) {
+        const a = sources[i], b = cachedVisionSources[i];
+        if (a.x !== b.x || a.y !== b.y || a.r !== b.r) { same = false; break; }
+      }
+      if (same) return cachedVisible;
+    }
+    const visible = new Set();
+    for (const src of sources) {
+      const r = src.r;
+      const rr = (r + 0.5) * (r + 0.5);
+      const minX = Math.floor(src.x - r);
+      const maxX = Math.ceil(src.x + r);
+      const minY = Math.floor(src.y - r);
+      const maxY = Math.ceil(src.y + r);
+      for (let y = minY; y <= maxY; y++) {
+        const dy = y - src.y;
+        for (let x = minX; x <= maxX; x++) {
+          const dx = x - src.x;
+          if (dx * dx + dy * dy <= rr) visible.add(`${x},${y}`);
+        }
+      }
+    }
+    cachedVisionWorld = world;
+    cachedVisionSources = sources;
+    cachedVisionNet = net;
+    cachedVisible = visible;
+    return visible;
+  }
 
   const invalidate = () => { dirty = true; };
   const consumeDirty = () => { const was = dirty; dirty = false; return was; };
@@ -85,11 +125,11 @@ export function createRenderer(canvas) {
   function clampCamera() {}
 
   /** 只繪製視野內的格子（地圖無邊界，不再預先畫整張地形）。 */
-  function drawTerrain(world, minX, minY, maxX, maxY, tile) {
+  function drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile) {
     const texture = quality.terrainTexture && tile >= 16;
     for (let y = minY; y < maxY; y++) {
       for (let x = minX; x < maxX; x++) {
-        const terrain = world.cells[y][x].terrain;
+        const terrain = cellAt(x, y).terrain;
         const sx = camera.x + x * tile;
         const sy = camera.y + y * tile;
         ctx.fillStyle = terrain === "water" ? COLORS.water : terrain === "rough" ? COLORS.rough : COLORS.plain;
@@ -132,13 +172,14 @@ export function createRenderer(canvas) {
     const maxY = Math.ceil((cssHeight - camera.y) / tile);
     if (maxX <= minX || maxY <= minY) return;
 
+    const cellAt = world.cellAt || ((x, y) => world.cells[y][x]);
     ctx.imageSmoothingEnabled = true;
-    drawTerrain(world, minX, minY, maxX, maxY, tile);
+    drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile);
 
     ctx.fillStyle = "rgba(96, 188, 150, 0.13)";
     for (let y = minY; y < maxY; y++) {
       for (let x = minX; x < maxX; x++) {
-        if (world.cells[y][x].owner === "player") ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile, tile);
+        if (cellAt(x, y).owner === "player") ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile, tile);
       }
     }
 
@@ -146,7 +187,7 @@ export function createRenderer(canvas) {
 
     const visible = (x, y) => x >= minX - 1 && x <= maxX && y >= minY - 1 && y <= maxY;
     const fogEnabled = Boolean(world.explored && world.explored.size);
-    const liveVisible = fogEnabled ? computeVisibleSet(world, "player") : null;
+    const liveVisible = fogEnabled ? visibleSetFor(world) : null;
     const cellExplored = (x, y) => !fogEnabled || isCellExplored(world, x, y);
     const cellLive = (x, y) => !fogEnabled || liveVisible.has(`${Math.floor(x)},${Math.floor(y)}`);
     const structureSeen = s => s.owner === "player" || cellLive(s.x, s.y) || (cellExplored(s.x, s.y) && Boolean(s.seenByPlayer));

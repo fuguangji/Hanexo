@@ -43,7 +43,10 @@ class MinHeap {
 
 export function findPath(world, start, goal, options = {}) {
   const { ignoreUnits = false, blockedGoal = false, maxVisited = 4500 } = options;
-  if (!inside(world, goal.x, goal.y) || !isWalkable(world, goal.x, goal.y, ignoreUnits, blockedGoal)) return [];
+  const cellAt = world.cellAt || ((x, y) => world.cells[y][x]);
+  const unitSet = ignoreUnits ? null : new Set(world.units.map(u => keyOf(u.x, u.y)));
+  const structSet = blockedGoal ? new Set(world.structures.map(s => keyOf(s.x, s.y))) : null;
+  if (!inside(world, goal.x, goal.y) || !isWalkable(cellAt, unitSet, structSet, goal.x, goal.y)) return [];
   if (start.x === goal.x && start.y === goal.y) return [];
   // 限制單次 A* 外擴半徑，避免無限地圖在目標完全封閉時向外擴張數十個區塊造成卡頓。
   const detourPad = 32;
@@ -74,10 +77,10 @@ export function findPath(world, start, goal, options = {}) {
     for (const direction of DIRECTIONS) {
       const x = current.x + direction.x, y = current.y + direction.y;
       if (x < minX || x > maxX || y < minY || y > maxY) continue;
-      if (!inside(world, x, y) || !isWalkable(world, x, y, ignoreUnits, blockedGoal)) continue;
+      if (!inside(world, x, y) || !isWalkable(cellAt, unitSet, structSet, x, y)) continue;
       const key = keyOf(x, y);
       if (closed.has(key)) continue;
-      const g = current.g + (world.cells[y][x].terrain === "rough" ? 1.35 : 1);
+      const g = current.g + (cellAt(x, y).terrain === "rough" ? 1.35 : 1);
       if (g >= (best.get(key) ?? Infinity)) continue;
       best.set(key, g);
       open.push({ x, y, g, f: g + heuristic({ x, y }, goal), parent: current });
@@ -86,11 +89,12 @@ export function findPath(world, start, goal, options = {}) {
   return [];
 }
 
-function isWalkable(world, x, y, ignoreUnits, blockedGoal) {
-  const cell = world.cells[y][x];
+function isWalkable(cellAt, unitSet, structSet, x, y) {
+  const cell = cellAt(x, y);
   if (cell.terrain === "water" || cell.blocked) return false;
-  if (blockedGoal && world.structures.some(item => item.x === x && item.y === y)) return false;
-  return ignoreUnits || !world.units.some(item => item.x === x && item.y === y);
+  const k = keyOf(x, y);
+  if (structSet && structSet.has(k)) return false;
+  return !unitSet || !unitSet.has(k);
 }
 
 function inside(world, x, y) {

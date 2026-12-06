@@ -211,17 +211,21 @@ function attack(world, ai) {
     }
   }
   for (const unit of army) {
-    if (unit.mission !== "attack" || unit.path.length || unit.stun > 0) continue;
+    if (unit.aiMoveCd > 0) unit.aiMoveCd = Math.max(0, unit.aiMoveCd - TICK);
+    if (unit.mission !== "attack" || unit.path.length || unit.stun > 0 || unit.aiMoveCd > 0) continue;
     const target = nearestPlayerTarget(world, unit);
     if (!target || distance(unit, target) <= unit.range) continue; // 已在射程內，原地交戰
     // 建築格本身不可通行，所以往目標「靠敵方這一側」的空格前進。
     const spot = approachCell(world, unit, target);
     if (spot && issueMove(world, [unit.id], spot.x, spot.y)) continue;
-    // 若目標被防禦城牆完全圍住無路可達，就近攻打外圍城牆或可接近的我方防線
-    for (const blocker of world.structures.filter(s => s.owner === "player" && s.hp > 0).sort((a, b) => distance(unit, a) - distance(unit, b))) {
+    // 若目標被防禦城牆完全圍住無路可達，就近攻打外圍城牆或可接近的我方防線（限制最多檢查 4 座最近建築，避免大量尋路卡頓）
+    let routed = false;
+    const blockers = world.structures.filter(s => s.owner === "player" && s.hp > 0).sort((a, b) => distance(unit, a) - distance(unit, b)).slice(0, 4);
+    for (const blocker of blockers) {
       const edge = approachCell(world, unit, blocker);
-      if (edge && issueMove(world, [unit.id], edge.x, edge.y, { targetId: blocker.id })) break;
+      if (edge && issueMove(world, [unit.id], edge.x, edge.y, { targetId: blocker.id })) { routed = true; break; }
     }
+    if (!routed) unit.aiMoveCd = 4;
   }
 }
 
