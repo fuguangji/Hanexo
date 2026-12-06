@@ -147,7 +147,7 @@ const inspector = createInspector({
   transferForm: $("#transfer-form"),
   getWorld: () => world,
   notify: showNotice,
-  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); },
+  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); renderer?.invalidate(); },
   onStartTargetSortie: (baseId, kind, label) => {
     sortieTarget = { baseId, kind, label };
     buildMode = null;
@@ -177,7 +177,7 @@ const techPanel = createTechPanel({
   root: $("#tech-root"),
   getWorld: () => world,
   notify: showNotice,
-  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); },
+  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); renderer?.invalidate(); },
   isOpen: () => techDialog.open
 });
 // 科技樹與快捷鍵說明以對話框呈現，不佔用側欄。
@@ -532,6 +532,12 @@ function updateHud(force = false) {
   if (!world) return;
   const stats = getWorldStats(world);
   $("#unit-value").textContent = String(stats.playerUnits);
+  const unitCell = $("#unit-value").closest(".stat-cell");
+  if (unitCell) {
+    unitCell.title = `我方單位（${stats.playerUnits} / 上限 ${stats.unitCap}，每座兵工廠 +6）`;
+    const small = unitCell.querySelector("small");
+    if (small) small.textContent = `單位 /${stats.unitCap}`;
+  }
   $("#building-value").textContent = String(stats.buildings);
   $("#territory-value").textContent = String(stats.capturedCells);
   $("#strip-time").textContent = formatTime(stats.elapsedSeconds);

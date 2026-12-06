@@ -4,10 +4,10 @@ import {
   createWorld, advanceWorld, buildAt, createAutoRoute, removeAutoRoute, upgradeBuilding, getUpgradeCost,
   repairBuilding, getRepairCost, getExtractionInfo, toggleAutoRoutePaused, toggleAutoRouteAir,
   enableDefaultAutoRoute, createAutoSupplyFromHQ, issueMove, selectAt, startScoutMission, selectSameKindInBounds,
-  getHQ, setBuildingOutput, MAX_BUILDING_LEVEL
+  getHQ, setBuildingOutput, getResourceFlowSummary, MAX_BUILDING_LEVEL
 } from "../src/simulation/world.js";
 import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
-import { UNIT_TYPES, createUnit, damageEntity, destroyBuilding, launchSortie, setAutoTrain, trainUnit, unitCount } from "../src/simulation/combat.js";
+import { UNIT_CAP, MAX_UNIT_CAP, UNIT_TYPES, createUnit, damageEntity, demolishBuilding, destroyBuilding, launchSortie, setAutoTrain, trainUnit, unitCapFor, unitCount } from "../src/simulation/combat.js";
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
 import { iconNames } from "../src/ui/icons.js";
@@ -477,4 +477,48 @@ test("Bugfix regressions: output switch migrates route, bounded unreachable find
   assert.equal(capPick.type, "building");
   assert.equal(capPick.entity.id, outpost.id);
   assert.equal(upgradeBuilding(world, outpost.id).ok, true);
+});
+
+test("UX & Expansion: demolish 50% refund, dynamic barracks unit cap & HQ resource flow diagnostics", () => {
+  const world = rich();
+  const hq = getHQ(world);
+
+  // 1. Demolish building refunds 50% cost, frees grid cell, and forbids HQ/outpost
+  assert.equal(demolishBuilding(world, hq.id).ok, false, "HQ cannot be demolished");
+  const outpost = world.structures.find(s => s.type === "outpost");
+  outpost.owner = "player";
+  assert.equal(demolishBuilding(world, outpost.id).ok, false, "outpost cannot be demolished");
+
+  const mine = buildAt(world, "commonMine", 10, 10).building;
+  enableDefaultAutoRoute(world, mine.id);
+  const woodBefore = hq.inventory.wood;
+  const stoneBefore = hq.inventory.stone;
+  const demo = demolishBuilding(world, mine.id, "player");
+  assert.equal(demo.ok, true);
+  assert.equal(hq.inventory.wood, woodBefore + Math.floor(BUILDING_DEFINITIONS.commonMine.cost.wood * 0.5));
+  assert.equal(hq.inventory.stone, stoneBefore + Math.floor(BUILDING_DEFINITIONS.commonMine.cost.stone * 0.5));
+  assert.equal(world.cells[10][10].blocked, false);
+  assert.equal(world.autoRoutes.some(r => r.fromId === mine.id), false);
+
+  // 2. Dynamic unit cap scales +6 per intact barracks up to MAX_UNIT_CAP (48)
+  assert.equal(unitCapFor(world, "player"), UNIT_CAP);
+  const b1 = buildAt(world, "barracks", 11, 10).building;
+  assert.equal(unitCapFor(world, "player"), UNIT_CAP + 6);
+  for (let i = 0; i < 4; i++) buildAt(world, "barracks", 12 + i, 10);
+  assert.equal(unitCapFor(world, "player"), MAX_UNIT_CAP);
+
+  // Verify training succeeds past base 24 when barracks boosts cap
+  while (unitCount(world, "player") < UNIT_CAP) {
+    const idx = unitCount(world, "player");
+    world.units.push(createUnit(`fill-${idx}`, "步兵", 6 + (idx % 5), 14 + Math.floor(idx / 5), "player"));
+  }
+  assert.equal(trainUnit(world, "player", "infantry", b1.id).ok, true, "barracks lifts cap past base 24");
+
+  // 3. Resource flow diagnostics report extractor output and active training drain
+  const woodMine = buildAt(world, "commonMine", 9, 10).building;
+  setBuildingOutput(world, woodMine.id, "wood");
+  setAutoTrain(world, b1.id, "infantry");
+  const flow = getResourceFlowSummary(world, "player");
+  assert.ok(flow.rates.wood < 0, "auto-training infantry at barracks shows negative net wood");
+  assert.ok(flow.drains.some(d => d.resource === "wood" && d.label.includes(b1.label)), "drain breakdown names barracks");
 });

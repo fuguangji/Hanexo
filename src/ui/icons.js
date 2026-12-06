@@ -64,7 +64,8 @@ const ICONS = {
   sound: "M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14",
   soundOff: "M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6",
   attackMove: "M5 19L19 5M14 5h5v5M7 9l8 8M9 17l-2-2",
-  supply: "M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
+  supply: "M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"
 };
 
 export function icon(name, size = 20) {

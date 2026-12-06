@@ -1,7 +1,7 @@
 import { findPath } from "./pathfinding.js";
 import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
-import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
+import { UNIT_TYPES, advanceCombat, advanceTraining, buildingMaxHp, createUnit, unitCapFor } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
 import {
   BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS, RESOURCE_NODE_DEFINITIONS,
@@ -1133,11 +1133,67 @@ export function getWorldStats(world) {
   return {
     elapsedSeconds: world.elapsedSeconds,
     playerUnits: world.units.filter(unit => unit.owner === "player").length,
+    unitCap: unitCapFor(world, "player"),
     capturedCells: world.capturedCells,
     buildings: world.structures.filter(item => item.owner === "player").length,
     hqInventory: hq?.inventory || {},
     power: world.power
   };
+}
+
+/** 統計各資源每分鐘預估淨產出與主要消耗來源（供總部收支診斷顯示）。 */
+export function getResourceFlowSummary(world, owner = "player") {
+  const rates = {};
+  const drains = [];
+  const addRate = (resource, delta) => {
+    if (!resource || !delta) return;
+    rates[resource] = (rates[resource] || 0) + delta;
+  };
+  const sat = world.powers[owner]?.satisfaction ?? 1;
+  for (const building of world.structures) {
+    if (building.owner !== owner || building.hp <= 0) continue;
+    const def = BUILDING_DEFINITIONS[building.type];
+    const ext = getExtractionInfo(world, building);
+    if (ext && ext.perMinute > 0) {
+      addRate(ext.resource, ext.perMinute);
+      if (def?.extractor?.inputs) {
+        for (const [r, n] of Object.entries(def.extractor.inputs)) addRate(r, -n * ext.perMinute);
+      }
+    }
+    if (def?.generator && building.load > 0 && !building.blockedReason) {
+      const spec = generatorSpec(viewOf(world, building), building.type, def.generator);
+      const fuelDrain = spec.rate * building.load * 60;
+      addRate(spec.fuel, -fuelDrain);
+      if (spec.coolant > 0) addRate("coolant", -(spec.coolant * building.load * 60));
+      drains.push({ label: building.label, resource: spec.fuel, perMin: fuelDrain });
+    }
+    if ((building.type === "hq" || building.type === "barracks") && (building.training || building.autoTrain)) {
+      const kind = building.training?.kind || building.autoTrain;
+      const spec = UNIT_TYPES[kind] || UNIT_TYPES.infantry;
+      const boost = (building.type === "barracks" ? 1.5 : 1) * (building.quality || 1);
+      const dur = building.training?.duration || Math.max(0.5, spec.duration / boost);
+      const mult = 60 / dur;
+      for (const [r, amt] of Object.entries(spec.cost || {})) {
+        const use = amt * mult;
+        addRate(r, -use);
+        drains.push({ label: `${building.label}(${spec.short}${building.autoTrain ? "·自動" : ""})`, resource: r, perMin: use });
+      }
+    }
+    if (building.recipes?.length && building.jobs?.length) {
+      const powerNeeded = def?.power > 0;
+      const factor = powerNeeded ? sat : 1;
+      for (const job of building.jobs) {
+        if (job.allocation <= 0 || job.state === "paused" || job.state === "電力不足") continue;
+        const recipe = RECIPES[job.recipeId];
+        if (!recipe) continue;
+        const profile = productionProfile(viewOf(world, building), building, recipe);
+        const cyclesPerMin = (60 / recipe.duration) * profile.speed * (building.productionCapacity || 1) * (job.allocation / 100) * (building.quality || 1) * factor;
+        for (const [r, n] of Object.entries(recipe.inputs || {})) addRate(r, -n * cyclesPerMin);
+        for (const [r, n] of Object.entries(recipe.outputs || {})) addRate(r, n * profile.yieldScale * cyclesPerMin);
+      }
+    }
+  }
+  return { rates, drains: drains.sort((a, b) => b.perMin - a.perMin) };
 }
 
 export function getSelectedEntities(world) {

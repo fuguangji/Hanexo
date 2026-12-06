@@ -124,37 +124,58 @@ export function createRenderer(canvas) {
   // 地圖無邊界，平移不做範圍限制；保留函式以維持既有呼叫點。
   function clampCamera() {}
 
-  /** 只繪製視野內的格子（地圖無邊界，不再預先畫整張地形）。 */
+  /** 只繪製視野內的格子（先整面填平地底色，僅畫崎嶇與水域並合併紋理路徑以提升大視野效能）。 */
   function drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile) {
     const texture = quality.terrainTexture && tile >= 16;
+    ctx.fillStyle = COLORS.plain;
+    ctx.fillRect(camera.x + minX * tile, camera.y + minY * tile, (maxX - minX) * tile + 0.5, (maxY - minY) * tile + 0.5);
+    const roughCells = [];
+    const waterCells = [];
+    if (texture) ctx.fillStyle = "rgba(205, 192, 164, 0.035)";
     for (let y = minY; y < maxY; y++) {
       for (let x = minX; x < maxX; x++) {
         const terrain = cellAt(x, y).terrain;
-        const sx = camera.x + x * tile;
-        const sy = camera.y + y * tile;
-        ctx.fillStyle = terrain === "water" ? COLORS.water : terrain === "rough" ? COLORS.rough : COLORS.plain;
-        ctx.fillRect(sx, sy, tile + 0.5, tile + 0.5);
-        if (!texture) continue;
-        if (terrain === "plain") {
-          ctx.fillStyle = "rgba(205, 192, 164, 0.035)";
-          ctx.fillRect(sx + tile * 0.12, sy + tile * 0.12, tile * 0.76, tile * 0.76);
-        } else if (terrain === "rough") {
-          ctx.strokeStyle = "rgba(8, 12, 14, 0.28)";
-          ctx.lineWidth = Math.max(1, tile * 0.035);
-          ctx.beginPath();
-          for (let i = 0; i < 3; i++) {
-            ctx.moveTo(sx + tile * (0.15 + i * 0.25), sy + tile * 0.78);
-            ctx.lineTo(sx + tile * (0.45 + i * 0.25), sy + tile * 0.22);
+        if (terrain === "rough") roughCells.push(x, y);
+        else if (terrain === "water") waterCells.push(x, y);
+        else if (texture) {
+          ctx.fillRect(camera.x + x * tile + tile * 0.12, camera.y + y * tile + tile * 0.12, tile * 0.76, tile * 0.76);
+        }
+      }
+    }
+    if (roughCells.length) {
+      ctx.fillStyle = COLORS.rough;
+      for (let i = 0; i < roughCells.length; i += 2) {
+        ctx.fillRect(camera.x + roughCells[i] * tile, camera.y + roughCells[i + 1] * tile, tile + 0.5, tile + 0.5);
+      }
+      if (texture) {
+        ctx.strokeStyle = "rgba(8, 12, 14, 0.28)";
+        ctx.lineWidth = Math.max(1, tile * 0.035);
+        ctx.beginPath();
+        for (let i = 0; i < roughCells.length; i += 2) {
+          const sx = camera.x + roughCells[i] * tile, sy = camera.y + roughCells[i + 1] * tile;
+          for (let j = 0; j < 3; j++) {
+            ctx.moveTo(sx + tile * (0.15 + j * 0.25), sy + tile * 0.78);
+            ctx.lineTo(sx + tile * (0.45 + j * 0.25), sy + tile * 0.22);
           }
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = "rgba(150, 200, 210, 0.16)";
-          ctx.lineWidth = Math.max(1, tile * 0.03);
-          ctx.beginPath();
+        }
+        ctx.stroke();
+      }
+    }
+    if (waterCells.length) {
+      ctx.fillStyle = COLORS.water;
+      for (let i = 0; i < waterCells.length; i += 2) {
+        ctx.fillRect(camera.x + waterCells[i] * tile, camera.y + waterCells[i + 1] * tile, tile + 0.5, tile + 0.5);
+      }
+      if (texture) {
+        ctx.strokeStyle = "rgba(150, 200, 210, 0.16)";
+        ctx.lineWidth = Math.max(1, tile * 0.03);
+        ctx.beginPath();
+        for (let i = 0; i < waterCells.length; i += 2) {
+          const sx = camera.x + waterCells[i] * tile, sy = camera.y + waterCells[i + 1] * tile;
           ctx.moveTo(sx + tile * 0.2, sy + tile * 0.4); ctx.lineTo(sx + tile * 0.8, sy + tile * 0.4);
           ctx.moveTo(sx + tile * 0.3, sy + tile * 0.64); ctx.lineTo(sx + tile * 0.7, sy + tile * 0.64);
-          ctx.stroke();
         }
+        ctx.stroke();
       }
     }
   }
@@ -483,13 +504,18 @@ export function createRenderer(canvas) {
   }
   function drawFog(world, minX, minY, maxX, maxY, tile, liveVisible) {
     for (let y = minY; y < maxY; y++) {
-      for (let x = minX; x < maxX; x++) {
-        if (!isCellExplored(world, x, y)) {
-          ctx.fillStyle = "rgba(8, 12, 11, 0.86)";
-          ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile + 0.5, tile + 0.5);
-        } else if (!liveVisible.has(`${x},${y}`)) {
-          ctx.fillStyle = "rgba(8, 12, 11, 0.42)";
-          ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile + 0.5, tile + 0.5);
+      let runStart = minX;
+      let runKind = 0;
+      const sy = camera.y + y * tile;
+      for (let x = minX; x <= maxX; x++) {
+        const kind = x === maxX ? 0 : (!isCellExplored(world, x, y) ? 2 : (!liveVisible.has(`${x},${y}`) ? 1 : 0));
+        if (kind !== runKind) {
+          if (runKind > 0) {
+            ctx.fillStyle = runKind === 2 ? "rgba(8, 12, 11, 0.86)" : "rgba(8, 12, 11, 0.42)";
+            ctx.fillRect(camera.x + runStart * tile, sy, (x - runStart) * tile + 0.5, tile + 0.5);
+          }
+          runStart = x;
+          runKind = kind;
         }
       }
     }

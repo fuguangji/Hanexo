@@ -193,6 +193,24 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
     }
   }
 
+  if (structure.level > 1 && tile >= 20) {
+    ctx.fillStyle = "rgba(12,16,15,.82)";
+    ctx.fillRect(left + s * 0.02, top + s * 0.02, s * 0.42, s * 0.3);
+    ctx.fillStyle = "#f3d28e";
+    ctx.font = `800 ${Math.max(7, s * 0.24)}px sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(`L${structure.level}`, left + s * 0.23, top + s * 0.17);
+  }
+  if (structure.owner === "player" && structure.blockedReason && tile >= 14) {
+    ctx.fillStyle = "#ee6a2c";
+    ctx.beginPath();
+    ctx.arc(left + s * 0.86, top + s * 0.14, Math.max(2.5, tile * 0.085), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#101614";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
   if (selected) {
     ctx.beginPath();
     ctx.arc(cx, cy, tile * 0.52, 0, Math.PI * 2);

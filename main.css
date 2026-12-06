@@ -479,3 +479,6 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 .save-create-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .save-json-area { width: 100%; resize: vertical; font: 400 .74rem/1.4 monospace; }
 .save-json-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.icon-button.small.confirming { background: linear-gradient(180deg, #9a3022, #5e1a12); border-color: #f07b63; color: #fff4ec; animation: glow 1.1s ease-in-out infinite; }
+.unit-filter-bar { display: flex; flex-wrap: wrap; gap: 4px; }
+.unit-filter-bar .tiny-button { height: 26px; padding: 0 7px; font-size: .72rem; }

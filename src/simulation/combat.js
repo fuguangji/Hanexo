@@ -12,6 +12,8 @@ export const UNIT_STATS = { hp: 100, damage: 6, range: 3, cooldown: 0.8, armor: 
 export const TRAIN_COST = { wood: 30, iron: 20 };
 export const TRAIN_SECONDS = 7;
 export const UNIT_CAP = 24;
+export const BARRACKS_CAP_BONUS = 6;
+export const MAX_UNIT_CAP = 48;
 export const AIRCRAFT_CAP = 12;
 
 export const UNIT_TYPES = {
@@ -181,6 +183,34 @@ export function destroyBuilding(world, building) {
     if (!remaining.length) world.winner = "player";
     else pushCombatEvent(world, { kind: "hqDown", label: building.label, remaining: remaining.length });
   }
+}
+
+export function getDemolishRefund(building) {
+  if (!building || building.type === "hq" || building.type === "outpost") return {};
+  const cost = BUILDING_DEFINITIONS[building.type]?.cost || {};
+  const refund = {};
+  for (const [resource, amount] of Object.entries(cost)) {
+    const back = Math.floor(amount * 0.5);
+    if (back > 0) refund[resource] = back;
+  }
+  return refund;
+}
+
+export function demolishBuilding(world, buildingId, owner = "player") {
+  const building = world.structures.find(item => item.id === buildingId && item.owner === owner && item.hp > 0);
+  if (!building) return { ok: false, reason: "找不到可拆除的我方建築。" };
+  if (building.type === "hq" || building.type === "outpost") {
+    return { ok: false, reason: "總部與前哨據點無法拆除。" };
+  }
+  const hq = world.structures.find(item => item.id === `hq-${owner}` && item.hp > 0);
+  const refund = getDemolishRefund(building);
+  if (hq) {
+    for (const [resource, amount] of Object.entries(refund)) {
+      hq.inventory[resource] = (hq.inventory[resource] || 0) + amount;
+    }
+  }
+  destroyBuilding(world, building);
+  return { ok: true, building, refund };
 }
 
 /** 政策調整後的武器（只影響玩家方）。 */
@@ -532,6 +562,11 @@ export function unitCount(world, owner) {
   return world.units.filter(unit => unit.owner === owner).length;
 }
 
+export function unitCapFor(world, owner = "player") {
+  const barracks = world.structures.filter(s => s.owner === owner && s.hp > 0 && s.type === "barracks").length;
+  return Math.min(MAX_UNIT_CAP, UNIT_CAP + barracks * BARRACKS_CAP_BONUS);
+}
+
 export const isUnitTrainer = building => Boolean(building && (building.type === "hq" || building.type === "barracks"));
 
 export function unitLockReason(world, kind) {
@@ -554,7 +589,8 @@ export function trainUnit(world, owner, kind = "infantry", trainerId = null) {
     if (locked) return { ok: false, reason: `${spec.label}需先解鎖科技：${locked}。` };
   }
   if (trainer.training) return { ok: false, reason: `${trainer.label}正在訓練單位。` };
-  if (unitCount(world, owner) >= UNIT_CAP) return { ok: false, reason: `單位數量已達上限（${UNIT_CAP}）。` };
+  const cap = unitCapFor(world, owner);
+  if (unitCount(world, owner) >= cap) return { ok: false, reason: `單位數量已達上限（${cap}）。` };
   const missing = Object.entries(spec.cost).filter(([resource, amount]) => (hq.inventory[resource] || 0) + 1e-9 < amount);
   if (missing.length) return { ok: false, reason: "總部庫存不足。", missing };
   for (const [resource, amount] of Object.entries(spec.cost)) hq.inventory[resource] -= amount;

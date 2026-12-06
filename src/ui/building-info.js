@@ -6,17 +6,19 @@
 import {
   addProductionJob, removeProductionJob, adjustProductionAllocation, setBuildingOutput, getBuildingDefinitions,
   getRecipeDefinitions, getResourceDefinitions, getExtractionInfo, getUpgradeCost, upgradeBuilding,
-  getRepairCost, repairBuilding, MAX_BUILDING_LEVEL
+  getRepairCost, repairBuilding, getResourceFlowSummary, MAX_BUILDING_LEVEL
 } from "../simulation/world.js";
 import {
-  AIRCRAFT_SPECS, STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, UNIT_TYPES, WIRE,
-  isUnitTrainer, launchSortie, setAutoTrain, trainUnit, unitCount, unitLockReason, weaponsFor
+  AIRCRAFT_SPECS, STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_TYPES, WIRE,
+  demolishBuilding, getDemolishRefund, isUnitTrainer, launchSortie, setAutoTrain, trainUnit,
+  unitCapFor, unitCount, unitLockReason, weaponsFor
 } from "../simulation/combat.js";
 import { generatorSpec, policyActive, powerFactor } from "../simulation/tech.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 import { icon } from "./icons.js";
 
 const JOB_STATES = { waiting: "待命", working: "生產中", paused: "已暫停" };
+let confirmDemolish = { id: null, until: 0 };
 
 export function renderBuildingInfo(ctx, world, building) {
   const { root } = ctx;
@@ -104,6 +106,38 @@ function renderUpgrade(ctx, world, building) {
         refresh(true);
       });
       row.append(repairBtn);
+    }
+
+    if (building.type !== "hq" && building.type !== "outpost") {
+      const refund = getDemolishRefund(building);
+      const refundLabel = Object.entries(refund).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、");
+      const activeConfirm = confirmDemolish.id === building.id && Date.now() < confirmDemolish.until;
+      const demolishBtn = el("button", `icon-button small${activeConfirm ? " confirming" : ""}`, "");
+      demolishBtn.type = "button";
+      demolishBtn.setAttribute("aria-label", activeConfirm ? "再點一次確認拆除" : "拆除建築");
+      demolishBtn.title = activeConfirm
+        ? "再次點擊立即拆除！"
+        : (refundLabel ? `拆除建築（回收 50%：${refundLabel}）` : "拆除建築");
+      demolishBtn.append(icon("trash", 16));
+      demolishBtn.addEventListener("click", () => {
+        const now = Date.now();
+        if (confirmDemolish.id !== building.id || now >= confirmDemolish.until) {
+          confirmDemolish = { id: building.id, until: now + 3500 };
+          notify(refundLabel ? `再點一次垃圾桶確認拆除「${building.label}」（回收 ${refundLabel}）` : `再點一次垃圾桶確認拆除「${building.label}」`);
+          refresh(true);
+          return;
+        }
+        confirmDemolish = { id: null, until: 0 };
+        const result = demolishBuilding(ctx.getWorld(), building.id, "player");
+        if (!result.ok) notify(result.reason);
+        else {
+          const back = Object.entries(result.refund).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、");
+          notify(back ? `已拆除「${building.label}」，回收 ${back}。` : `已拆除「${building.label}」。`);
+        }
+        onWorldChange();
+        refresh(true);
+      });
+      row.append(demolishBtn);
     }
   }
   root.append(row);
@@ -198,7 +232,7 @@ function renderTraining(ctx, world, building) {
     onWorldChange();
     refresh(true);
   });
-  row.append(autoBtn, el("span", "muted-copy", `${count} / ${UNIT_CAP}`));
+  row.append(autoBtn, el("span", "muted-copy", `${count} / ${unitCapFor(world, "player")}`));
   root.append(row);
 }
 
@@ -220,6 +254,19 @@ function renderBuildingRole(ctx, world, building) {
   const resources = getResourceDefinitions();
   if (building.type === "outpost") {
     root.append(stat("flag", "佔領後提供廣域視野，每 5 秒補給總部木頭、鐵與技術點", "前哨據點"));
+  }
+  if (building.type === "hq" && building.owner === "player") {
+    const flow = getResourceFlowSummary(world, "player");
+    const items = Object.entries(flow.rates)
+      .filter(([, v]) => Math.abs(v) >= 0.5)
+      .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+      .slice(0, 4)
+      .map(([r, v]) => `${resources[r]?.label || r} ${v > 0 ? "+" : ""}${Math.round(v)}/分`);
+    if (items.length) root.append(stat("route", items.join(" · "), "預估資源淨收支（/分）"));
+    if (flow.drains.length) {
+      const top = flow.drains.slice(0, 2).map(d => `${d.label} ${resources[d.resource]?.label || d.resource} -${Math.round(d.perMin)}/分`);
+      root.append(stat("power", `耗源：${top.join("；")}`, "主要消耗來源"));
+    }
   }
   if (!definition) {
     if (building.blockedReason) root.append(el("p", "status-line warn", building.blockedReason));

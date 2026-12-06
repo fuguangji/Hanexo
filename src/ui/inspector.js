@@ -6,6 +6,7 @@ import {
   createAutoRoute, createAutoSupplyFromHQ, createTransferOrder, getSelectedEntities, getSupplyNeeds,
   getResourceDefinitions, removeAutoRoute, toggleAutoRouteAir, toggleAutoRoutePaused
 } from "../simulation/world.js";
+import { UNIT_TYPES } from "../simulation/combat.js";
 import { acceptsResource } from "../simulation/tech.js";
 import { RESOURCE_NODE_DEFINITIONS, TERRAIN_DEFINITIONS, terrainAt } from "../data/map.js";
 import { isCellExplored } from "../simulation/vision.js";
@@ -55,7 +56,8 @@ export function createInspector({ root, card, title, transferSection, transferFo
       return JSON.stringify(["building", b.id, b.level, b.quality, invSig, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
         b.training && [b.training.kind, Math.floor(b.training.progress)], b.autoTrain || null,
         b.cd > 0, Math.round(b.load * 100), (world.powers[b.owner]?.satisfaction ?? 1).toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
-        (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.resource, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length]);
+        (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.resource, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length,
+        b.type === "hq" ? [world.structures.length, world.units.length, Math.floor(world.elapsedSeconds / 2)] : null]);
     }
     if (selected.node) return JSON.stringify(["node", selected.node.id, Math.floor(selected.node.amount), world.structures.length]);
     return JSON.stringify(["tile", selected.tile.x, selected.tile.y, world.structures.length]);
@@ -99,6 +101,30 @@ export function createInspector({ root, card, title, transferSection, transferFo
     detail.title = "傷害 · 射程 · 間隔";
     detail.append(icon("clock", 16), el("span", "", `${first.damage} · ${first.range} · ${first.cooldown}s`));
     root.append(detail);
+    if (units.length > 1) {
+      const counts = new Map();
+      for (const u of units) {
+        const k = u.kind || "infantry";
+        counts.set(k, (counts.get(k) || 0) + 1);
+      }
+      if (counts.size > 1) {
+        const bar = el("div", "unit-filter-bar");
+        for (const [kind, n] of counts.entries()) {
+          const short = UNIT_TYPES[kind]?.short || kind;
+          const pill = el("button", "tiny-button wide", `${short} ×${n}`);
+          pill.type = "button";
+          pill.title = `只選取 ${UNIT_TYPES[kind]?.label || short}`;
+          pill.addEventListener("click", () => {
+            const w = getWorld();
+            w.selectedUnitIds = units.filter(u => (u.kind || "infantry") === kind).map(u => u.id);
+            onWorldChange();
+            refresh(true);
+          });
+          bar.append(pill);
+        }
+        root.append(bar);
+      }
+    }
     if (units.some(unit => unit.kind === "engineerBot")) root.append(el("p", "status-line", "自動修復附近受損友方建築與城牆"));
     const scouts = units.filter(unit => unit.kind === "signalScout");
     if (scouts.length) {
