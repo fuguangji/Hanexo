@@ -1,4 +1,6 @@
 import { BUILDING_DEFINITIONS, RESOURCE_NODE_DEFINITIONS } from "../simulation/economy.js";
+import { hash2 } from "../data/map.js";
+import { MOVE_INTERVAL } from "../simulation/world.js";
 import { getVisionSources, isCellExplored } from "../simulation/vision.js";
 import { isHostile } from "../simulation/combat.js";
 import { policyActive } from "../simulation/tech.js";
@@ -11,7 +13,7 @@ const COLORS = {
   background: "#101614", grid: "rgba(190, 200, 192, 0.12)",
   plain: "#2b3431", rough: "#363d39", water: "#1b3438"
 };
-const DEFAULT_QUALITY = { maxPixelRatio: 1, resolution: 1, shadows: true, terrainTexture: false, paths: true, details: true };
+const DEFAULT_QUALITY = { maxPixelRatio: 1, resolution: 1, shadows: true, terrainTexture: false, paths: true, details: true, lighting: true, particles: false };
 
 export function createRenderer(canvas) {
   const ctx = canvas.getContext("2d");
@@ -25,6 +27,10 @@ export function createRenderer(canvas) {
   let buildPreview = null;
   let radarPing = null;
   let dirty = true;
+  let lastParticleStamp = 0;
+  const particles = [];
+  const seenEffects = new WeakSet();
+  const MAX_PARTICLES = 180;
   let cachedVisionWorld = null;
   let cachedVisionSources = null;
   let cachedVisionNet = false;
@@ -126,21 +132,24 @@ export function createRenderer(canvas) {
   // 地圖無邊界，平移不做範圍限制；保留函式以維持既有呼叫點。
   function clampCamera() {}
 
-  /** 只繪製視野內的格子（先整面填平地底色，僅畫崎嶇與水域並合併紋理路徑以提升大視野效能）。 */
-  function drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile) {
+  /** 只繪製視野內的格子（支援微地形噪點色階、海岸漸層、崎嶇岩坡與極致動態波紋）。 */
+  function drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile, timeSec) {
     const texture = quality.terrainTexture && tile >= 16;
+    const lighting = quality.lighting && tile >= 14;
+    const seed = world.seed || 0x48414e45;
     ctx.fillStyle = COLORS.plain;
     ctx.fillRect(camera.x + minX * tile, camera.y + minY * tile, (maxX - minX) * tile + 0.5, (maxY - minY) * tile + 0.5);
     const roughCells = [];
     const waterCells = [];
-    if (texture) ctx.fillStyle = "rgba(205, 192, 164, 0.035)";
     for (let y = minY; y < maxY; y++) {
       for (let x = minX; x < maxX; x++) {
         const terrain = cellAt(x, y).terrain;
         if (terrain === "rough") roughCells.push(x, y);
         else if (terrain === "water") waterCells.push(x, y);
         else if (texture) {
-          ctx.fillRect(camera.x + x * tile + tile * 0.12, camera.y + y * tile + tile * 0.12, tile * 0.76, tile * 0.76);
+          const h = hash2(x, y, seed) & 7;
+          ctx.fillStyle = h < 3 ? "rgba(210, 200, 170, 0.04)" : h > 5 ? "rgba(12, 18, 16, 0.075)" : "rgba(180, 198, 178, 0.025)";
+          ctx.fillRect(camera.x + x * tile + tile * 0.08, camera.y + y * tile + tile * 0.08, tile * 0.84, tile * 0.84);
         }
       }
     }
@@ -149,15 +158,22 @@ export function createRenderer(canvas) {
       for (let i = 0; i < roughCells.length; i += 2) {
         ctx.fillRect(camera.x + roughCells[i] * tile, camera.y + roughCells[i + 1] * tile, tile + 0.5, tile + 0.5);
       }
+      if (lighting) {
+        ctx.fillStyle = "rgba(255, 245, 220, 0.06)";
+        for (let i = 0; i < roughCells.length; i += 2) {
+          const sx = camera.x + roughCells[i] * tile, sy = camera.y + roughCells[i + 1] * tile;
+          ctx.fillRect(sx + tile * 0.06, sy + tile * 0.06, tile * 0.88, tile * 0.14);
+        }
+      }
       if (texture) {
-        ctx.strokeStyle = "rgba(8, 12, 14, 0.28)";
-        ctx.lineWidth = Math.max(1, tile * 0.035);
+        ctx.strokeStyle = "rgba(8, 12, 14, 0.34)";
+        ctx.lineWidth = Math.max(1, tile * 0.04);
         ctx.beginPath();
         for (let i = 0; i < roughCells.length; i += 2) {
           const sx = camera.x + roughCells[i] * tile, sy = camera.y + roughCells[i + 1] * tile;
           for (let j = 0; j < 3; j++) {
-            ctx.moveTo(sx + tile * (0.15 + j * 0.25), sy + tile * 0.78);
-            ctx.lineTo(sx + tile * (0.45 + j * 0.25), sy + tile * 0.22);
+            ctx.moveTo(sx + tile * (0.14 + j * 0.25), sy + tile * 0.78);
+            ctx.lineTo(sx + tile * (0.44 + j * 0.25), sy + tile * 0.22);
           }
         }
         ctx.stroke();
@@ -168,14 +184,29 @@ export function createRenderer(canvas) {
       for (let i = 0; i < waterCells.length; i += 2) {
         ctx.fillRect(camera.x + waterCells[i] * tile, camera.y + waterCells[i + 1] * tile, tile + 0.5, tile + 0.5);
       }
+      if (lighting) {
+        const shoreWidth = Math.max(2, tile * 0.16);
+        for (let i = 0; i < waterCells.length; i += 2) {
+          const wx = waterCells[i], wy = waterCells[i + 1];
+          const sx = camera.x + wx * tile, sy = camera.y + wy * tile;
+          ctx.fillStyle = "rgba(86, 174, 186, 0.24)";
+          if (cellAt(wx, wy - 1).terrain !== "water") ctx.fillRect(sx, sy, tile + 0.5, shoreWidth);
+          if (cellAt(wx, wy + 1).terrain !== "water") ctx.fillRect(sx, sy + tile - shoreWidth, tile + 0.5, shoreWidth);
+          if (cellAt(wx - 1, wy).terrain !== "water") ctx.fillRect(sx, sy, shoreWidth, tile + 0.5);
+          if (cellAt(wx + 1, wy).terrain !== "water") ctx.fillRect(sx + tile - shoreWidth, sy, shoreWidth, tile + 0.5);
+        }
+      }
       if (texture) {
-        ctx.strokeStyle = "rgba(150, 200, 210, 0.16)";
-        ctx.lineWidth = Math.max(1, tile * 0.03);
+        const shift = quality.particles ? Math.sin(timeSec * 1.8) * tile * 0.06 : 0;
+        ctx.strokeStyle = quality.particles ? "rgba(170, 224, 234, 0.24)" : "rgba(150, 200, 210, 0.16)";
+        ctx.lineWidth = Math.max(1, tile * 0.032);
         ctx.beginPath();
         for (let i = 0; i < waterCells.length; i += 2) {
-          const sx = camera.x + waterCells[i] * tile, sy = camera.y + waterCells[i + 1] * tile;
-          ctx.moveTo(sx + tile * 0.2, sy + tile * 0.4); ctx.lineTo(sx + tile * 0.8, sy + tile * 0.4);
-          ctx.moveTo(sx + tile * 0.3, sy + tile * 0.64); ctx.lineTo(sx + tile * 0.7, sy + tile * 0.64);
+          const wx = waterCells[i], wy = waterCells[i + 1];
+          const phase = quality.particles ? Math.sin(timeSec * 2.1 + wx * 0.7 + wy * 0.5) * tile * 0.04 : 0;
+          const sx = camera.x + wx * tile + shift + phase, sy = camera.y + wy * tile;
+          ctx.moveTo(sx + tile * 0.2, sy + tile * 0.38); ctx.lineTo(sx + tile * 0.8, sy + tile * 0.38);
+          ctx.moveTo(sx + tile * 0.28, sy + tile * 0.64); ctx.lineTo(sx + tile * 0.72, sy + tile * 0.64);
         }
         ctx.stroke();
       }
@@ -196,8 +227,11 @@ export function createRenderer(canvas) {
     if (maxX <= minX || maxY <= minY) return;
 
     const cellAt = world.cellAt || ((x, y) => world.cells[y][x]);
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    const frameDt = lastParticleStamp ? Math.min(0.05, Math.max(0, (now - lastParticleStamp) / 1000)) : 0.016;
+    lastParticleStamp = now;
     ctx.imageSmoothingEnabled = true;
-    drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile);
+    drawTerrain(world, cellAt, minX, minY, maxX, maxY, tile, now / 1000);
 
     ctx.fillStyle = "rgba(96, 188, 150, 0.13)";
     for (let y = minY; y < maxY; y++) {
@@ -255,6 +289,12 @@ export function createRenderer(canvas) {
         ? cellLive(effect.x, effect.y)
         : (cellLive(effect.x1, effect.y1) || cellLive(effect.x2, effect.y2)));
       if (seen) drawEffect(effect, tile);
+    }
+    if (quality.lighting && tile >= 12) {
+      drawLightingLayer(world, visible, structureSeen, cellLive, fogEnabled, tile);
+    }
+    if (quality.particles && tile >= 12) {
+      stepAndDrawParticles(world, visible, structureSeen, cellLive, fogEnabled, tile, frameDt);
     }
     if (hoverCell && !buildPreview && tile >= 12) drawCellOutline(hoverCell.x, hoverCell.y, tile, "rgba(255, 240, 196, .35)");
     if (buildPreview) drawBuildPreview(tile);
@@ -324,9 +364,23 @@ export function createRenderer(canvas) {
     }
   }
 
+  function unitVisualPos(unit) {
+    if (!quality.lighting || unit.prevX === undefined || unit.prevY === undefined) {
+      return { vx: unit.x, vy: unit.y };
+    }
+    const speedMult = (unit.slow > 0 ? 0.5 : 1) * (unit.speedScale || 1);
+    const stepDur = MOVE_INTERVAL / Math.max(0.2, speedMult);
+    const t = Math.min(1, Math.max(0, (unit.stepAge ?? stepDur) / stepDur));
+    return {
+      vx: unit.prevX + (unit.x - unit.prevX) * t,
+      vy: unit.prevY + (unit.y - unit.prevY) * t
+    };
+  }
+
   function drawUnit(unit, tile, selected) {
-    const cx = camera.x + (unit.x + 0.5) * tile;
-    const cy = camera.y + (unit.y + 0.5) * tile;
+    const { vx, vy } = unitVisualPos(unit);
+    const cx = camera.x + (vx + 0.5) * tile;
+    const cy = camera.y + (vy + 0.5) * tile;
     if (selected && quality.paths && unit.path.length) {
       ctx.beginPath();
       ctx.moveTo(cx, cy);
@@ -335,43 +389,62 @@ export function createRenderer(canvas) {
       ctx.lineWidth = Math.max(1, tile * 0.07);
       ctx.stroke();
     }
+    if (quality.shadows && tile >= 12) {
+      ctx.fillStyle = "rgba(0, 0, 0, .36)";
+      ctx.beginPath();
+      ctx.ellipse(cx + tile * 0.05, cy + tile * 0.14, tile * 0.28, tile * 0.18, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     const baseFill = unit.stun > 0 ? "#9fd0e0" : unit.owner === "rival" ? PALETTE.rival : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
     const kind = unit.kind || "infantry";
     const scale = selected ? 1.15 : 1;
+    const angle = quality.lighting ? (unit.facing || 0) : 0;
     ctx.fillStyle = baseFill;
     ctx.strokeStyle = selected ? "#ffffff" : "#221a0c";
     ctx.lineWidth = selected ? 2.5 : 1.5;
 
     if (kind === "vanguard") {
       const s = tile * 0.31 * scale;
-      ctx.fillRect(cx - s, cy - s * 0.78, s * 2, s * 1.56);
-      ctx.strokeRect(cx - s, cy - s * 0.78, s * 2, s * 1.56);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.fillRect(-s, -s * 0.78, s * 2, s * 1.56);
+      ctx.strokeRect(-s, -s * 0.78, s * 2, s * 1.56);
       ctx.fillStyle = "#2b3431";
-      ctx.fillRect(cx - s * 0.45, cy - s * 0.35, s * 0.9, s * 0.7);
+      ctx.fillRect(-s * 0.45, -s * 0.35, s * 0.9, s * 0.7);
       ctx.fillStyle = "#ffffff";
-      ctx.fillRect(cx + s * 0.15, cy - s * 0.12, s * 0.9, s * 0.24);
+      ctx.fillRect(s * 0.15, -s * 0.12, s * 0.9, s * 0.24);
+      ctx.restore();
     } else if (kind === "artillery") {
       const r = tile * 0.32 * scale;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+      ctx.moveTo(0, -r); ctx.lineTo(r, 0); ctx.lineTo(0, r); ctx.lineTo(-r, 0);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
       ctx.strokeStyle = "#f5ecd8";
       ctx.lineWidth = Math.max(2, tile * 0.09);
       ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + r * 0.9, cy - r * 0.5);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(r * 1.02, 0);
       ctx.stroke();
+      ctx.restore();
     } else if (kind === "signalScout") {
       const r = tile * 0.28 * scale;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
       ctx.beginPath();
-      ctx.moveTo(cx + r, cy); ctx.lineTo(cx - r * 0.8, cy - r * 0.72);
-      ctx.lineTo(cx - r * 0.35, cy); ctx.lineTo(cx - r * 0.8, cy + r * 0.72);
+      ctx.moveTo(r, 0); ctx.lineTo(-r * 0.8, -r * 0.72);
+      ctx.lineTo(-r * 0.35, 0); ctx.lineTo(-r * 0.8, r * 0.72);
       ctx.closePath();
       ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#5ed8d0";
       ctx.fill();
       ctx.stroke();
+      ctx.restore();
     } else if (kind === "engineerBot") {
       const s = tile * 0.27 * scale;
       ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#7fd87a";
@@ -381,14 +454,18 @@ export function createRenderer(canvas) {
       ctx.fillRect(cx - s * 0.16, cy - s * 0.55, s * 0.32, s * 1.1);
     } else if (kind === "combatRobot") {
       const s = tile * 0.34 * scale;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
       ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#7fb6f0";
       ctx.beginPath();
-      ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s * 0.9, cy - s * 0.3); ctx.lineTo(cx + s * 0.65, cy + s * 0.85);
-      ctx.lineTo(cx - s * 0.65, cy + s * 0.85); ctx.lineTo(cx - s * 0.9, cy - s * 0.3);
+      ctx.moveTo(s, 0); ctx.lineTo(s * 0.3, -s * 0.9); ctx.lineTo(-s * 0.85, -s * 0.65);
+      ctx.lineTo(-s * 0.85, s * 0.65); ctx.lineTo(s * 0.3, s * 0.9);
       ctx.closePath();
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#ffe98a";
-      ctx.fillRect(cx - s * 0.38, cy - s * 0.22, s * 0.76, s * 0.24);
+      ctx.fillRect(s * 0.12, -s * 0.38, s * 0.24, s * 0.76);
+      ctx.restore();
     } else {
       ctx.beginPath();
       ctx.arc(cx, cy, tile * (selected ? 0.34 : 0.27), 0, Math.PI * 2);
@@ -409,7 +486,7 @@ export function createRenderer(canvas) {
       ctx.arc(cx, cy, tile * 0.44, 0, Math.PI * 2);
       ctx.stroke();
     }
-    if (unit.hp < unit.maxHp) drawHealthBar(unit.x, unit.y + 0.15, unit.hp / unit.maxHp, tile, 0.7);
+    if (unit.hp < unit.maxHp) drawHealthBar(vx, vy + 0.15, unit.hp / unit.maxHp, tile, 0.7);
   }
 
   function drawHealthBar(cellX, cellY, ratio, tile, width) {
@@ -507,6 +584,7 @@ export function createRenderer(canvas) {
     if (craft.hp < craft.maxHp) drawHealthBar(craft.x, craft.y - 0.15, craft.hp / craft.maxHp, tile, 0.8);
   }
   function drawFog(world, minX, minY, maxX, maxY, tile, liveVisible) {
+    const soft = quality.lighting && tile >= 14;
     for (let y = minY; y < maxY; y++) {
       let runStart = minX;
       let runKind = 0;
@@ -517,6 +595,10 @@ export function createRenderer(canvas) {
           if (runKind > 0) {
             ctx.fillStyle = runKind === 2 ? "rgba(8, 12, 11, 0.86)" : "rgba(8, 12, 11, 0.42)";
             ctx.fillRect(camera.x + runStart * tile, sy, (x - runStart) * tile + 0.5, tile + 0.5);
+            if (soft && runKind === 2) {
+              ctx.fillStyle = "rgba(8, 12, 11, 0.18)";
+              ctx.fillRect(camera.x + (runStart - 0.18) * tile, sy - tile * 0.18, (x - runStart + 0.36) * tile, tile * 1.36);
+            }
           }
           runStart = x;
           runKind = kind;
@@ -524,6 +606,7 @@ export function createRenderer(canvas) {
       }
     }
   }
+
   function drawEffect(effect, tile) {
     if (effect.kind === "burst") {
       const progress = 1 - Math.max(0, effect.ttl) / Math.max(0.01, effect.maxTtl || 0.28);
@@ -532,6 +615,15 @@ export function createRenderer(canvas) {
       const radius = tile * (effect.radius || 0.8) * (0.35 + progress * 0.85);
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - progress);
+      if (quality.lighting) {
+        const glow = ctx.createRadialGradient(px, py, 0, px, py, radius * 1.35);
+        glow.addColorStop(0, effect.color || "#ffd066");
+        glow.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(px, py, radius * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.strokeStyle = effect.color || "#ffd066";
       ctx.lineWidth = Math.max(1.5, tile * 0.1 * (1 - progress * 0.5));
       ctx.beginPath();
@@ -540,16 +632,147 @@ export function createRenderer(canvas) {
       ctx.restore();
       return;
     }
-    ctx.strokeStyle = EFFECT_COLORS[effect.kind] || "#ffffff";
-    ctx.lineWidth = effect.kind === "flamethrower" || effect.kind === "artillery"
+    const color = EFFECT_COLORS[effect.kind] || "#ffffff";
+    const x1 = camera.x + (effect.x1 + 0.5) * tile;
+    const y1 = camera.y + (effect.y1 + 0.5) * tile;
+    const x2 = camera.x + (effect.x2 + 0.5) * tile;
+    const y2 = camera.y + (effect.y2 + 0.5) * tile;
+    const alpha = Math.min(1, effect.ttl / 0.12);
+    const baseWidth = effect.kind === "flamethrower" || effect.kind === "artillery"
       ? Math.max(2, tile * 0.16)
       : Math.max(1, tile * 0.07);
-    ctx.globalAlpha = Math.min(1, effect.ttl / 0.12);
+    if (quality.lighting) {
+      ctx.save();
+      ctx.globalCompositeOperation = "lighter";
+      ctx.globalAlpha = alpha * 0.36;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = baseWidth * 2.4;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = baseWidth;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.moveTo(camera.x + (effect.x1 + 0.5) * tile, camera.y + (effect.y1 + 0.5) * tile);
-    ctx.lineTo(camera.x + (effect.x2 + 0.5) * tile, camera.y + (effect.y2 + 0.5) * tile);
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
     ctx.stroke();
     ctx.globalAlpha = 1;
+  }
+
+  function drawLightingLayer(world, visible, structureSeen, cellLive, fogEnabled, tile) {
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    const GLOW_SPEC = {
+      thermalPlant: { r: 1.45, inner: "rgba(255, 146, 56, 0.22)", activeOnly: true },
+      nuclearPlant: { r: 1.75, inner: "rgba(130, 240, 165, 0.24)", activeOnly: true },
+      researchLab:  { r: 1.2,  inner: "rgba(128, 225, 195, 0.18)", activeOnly: false },
+      empGun:       { r: 1.25, inner: "rgba(195, 160, 255, 0.2)",  activeOnly: false },
+      hq:           { r: 1.35, inner: "rgba(240, 190, 95, 0.12)",  activeOnly: false }
+    };
+    for (const s of world.structures) {
+      const spec = GLOW_SPEC[s.type];
+      if (!spec || s.hp <= 0 || !visible(s.x, s.y) || !structureSeen(s)) continue;
+      if (spec.activeOnly && s.blockedReason) continue;
+      const gx = camera.x + (s.x + 0.5) * tile;
+      const gy = camera.y + (s.y + 0.5) * tile;
+      const radius = tile * spec.r;
+      const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
+      grad.addColorStop(0, s.type === "hq" && s.owner === "rival" ? "rgba(181, 126, 220, 0.16)" : s.type === "hq" && s.owner === "enemy" ? "rgba(224, 98, 74, 0.16)" : spec.inner);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    for (const e of world.effects || []) {
+      const seen = !fogEnabled || (e.kind === "burst" ? cellLive(e.x, e.y) : cellLive(e.x2, e.y2));
+      if (!seen) continue;
+      const ex = e.kind === "burst" ? e.x : e.x2;
+      const ey = e.kind === "burst" ? e.y : e.y2;
+      const gx = camera.x + (ex + 0.5) * tile;
+      const gy = camera.y + (ey + 0.5) * tile;
+      const radius = tile * (e.kind === "burst" ? 1.5 : 0.75);
+      const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, radius);
+      grad.addColorStop(0, "rgba(255, 200, 110, 0.25)");
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(gx, gy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function stepAndDrawParticles(world, visible, structureSeen, cellLive, fogEnabled, tile, dt) {
+    // 1. 運作中工廠／電廠煙囪冒出淡淡飄煙
+    const SMOKE_TYPES = new Set(["thermalPlant", "nuclearPlant", "steelworks", "batteryFactory", "alloyFactory"]);
+    if (particles.length < MAX_PARTICLES && Math.random() < 0.35) {
+      for (const s of world.structures) {
+        if (particles.length >= MAX_PARTICLES) break;
+        if (!SMOKE_TYPES.has(s.type) || s.hp <= 0 || s.blockedReason || !visible(s.x, s.y) || !structureSeen(s)) continue;
+        if (Math.random() > 0.22) continue;
+        particles.push({
+          kind: "smoke",
+          x: s.x + 0.65 + (Math.random() - 0.5) * 0.14,
+          y: s.y + 0.18,
+          vx: 0.12 + Math.random() * 0.18,
+          vy: -0.45 - Math.random() * 0.35,
+          r: 0.12 + Math.random() * 0.12,
+          ttl: 1.15,
+          maxTtl: 1.15,
+          color: s.type === "nuclearPlant" ? "#b7f0c7" : "#b8c2be"
+        });
+      }
+    }
+    // 2. 新戰火與爆炸生成火花破片
+    for (const e of world.effects || []) {
+      if (seenEffects.has(e)) continue;
+      seenEffects.add(e);
+      const seen = !fogEnabled || (e.kind === "burst" ? cellLive(e.x, e.y) : cellLive(e.x2, e.y2));
+      if (!seen) continue;
+      const sx = e.kind === "burst" ? e.x + 0.5 : e.x2 + 0.5;
+      const sy = e.kind === "burst" ? e.y + 0.5 : e.y2 + 0.5;
+      const count = e.kind === "burst" ? 5 : 2;
+      for (let i = 0; i < count && particles.length < MAX_PARTICLES; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 0.8 + Math.random() * 2.2;
+        particles.push({
+          kind: "spark",
+          x: sx, y: sy,
+          vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd,
+          r: 0.08 + Math.random() * 0.07,
+          ttl: 0.38, maxTtl: 0.38,
+          color: e.color || EFFECT_COLORS[e.kind] || "#ffd066"
+        });
+      }
+    }
+    // 3. 更新並繪製粒子
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.ttl -= dt;
+      if (p.ttl <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === "smoke") p.r += dt * 0.14;
+      if (fogEnabled && !cellLive(Math.floor(p.x), Math.floor(p.y)) && p.kind === "spark") continue;
+      const ratio = p.ttl / p.maxTtl;
+      const px = camera.x + p.x * tile;
+      const py = camera.y + p.y * tile;
+      ctx.save();
+      ctx.globalAlpha = p.kind === "smoke" ? ratio * 0.32 : ratio * 0.9;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(px, py, Math.max(1.2, p.r * tile), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   function drawEnemyCompass(world, tile, cellLive, fogEnabled) {
@@ -687,6 +910,7 @@ export function createRenderer(canvas) {
     setBuildPreview(preview) { buildPreview = preview; invalidate(); },
     setRadarPing(ping) { radarPing = ping; invalidate(); },
     hasActivePing: () => Boolean(radarPing && radarPing.until > performance.now()),
+    hasParticles: () => particles.length > 0 || Boolean(quality.particles),
     getZoom: () => camera.zoom,
     getPixelRatio: () => pixelRatio,
     getViewCellBounds: () => {

@@ -74,7 +74,8 @@ const HOSTILE_OWNERS = new Set(["player", "enemy", "rival"]);
 export function createUnit(id, name, x, y, owner = "player", kind = "infantry") {
   const spec = UNIT_TYPES[kind] || UNIT_TYPES.infantry;
   return {
-    id, kind: spec.id, name, x, y, owner, hp: spec.hp, maxHp: spec.hp, state: "idle", path: [], moveProgress: 0,
+    id, kind: spec.id, name, x, y, prevX: x, prevY: y, facing: 0, stepAge: 1,
+    owner, hp: spec.hp, maxHp: spec.hp, state: "idle", path: [], moveProgress: 0,
     damage: spec.damage, range: spec.range, cooldown: spec.cooldown, armor: spec.armor,
     pierce: spec.pierce || 0, splash: spec.splash || 0, speedScale: spec.speedScale || 1, repairRate: spec.repairRate || 0,
     cd: 0, repairFxCd: 0, stun: 0, slow: 0, frozen: 0, radiation: 0, mission: null, targetId: null,
@@ -519,6 +520,9 @@ export function advanceCombat(world, dt) {
     if (!target) target = nearestTarget(world, unit.owner, unit, unit.range);
     if (!target) continue;
     unit.cd = unit.cooldown;
+    if (target.x !== unit.x || target.y !== unit.y) {
+      unit.facing = Math.atan2(target.y - unit.y, target.x - unit.x);
+    }
     addEffect(world, unit, target, unit.kind === "artillery" ? "artillery" : "unit");
     pushCombatEvent(world, { kind: unit.kind === "artillery" ? "heavy" : "shoot", x: unit.x, y: unit.y });
     const victims = [target];

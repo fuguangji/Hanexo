@@ -358,7 +358,7 @@ function frame(timestamp, id) {
 
   const frameBudget = quality.fpsCap ? 1000 / quality.fpsCap - 1 : 0;
   const due = timestamp - lastDraw >= frameBudget;
-  const animating = !paused && (world.units.some(unit => unit.path.length) || (world.aircraft?.length > 0) || (world.transferOrders?.length > 0) || world.effects.length > 0 || renderer.hasActivePing?.());
+  const animating = !paused && (world.units.some(unit => unit.path.length || (unit.stepAge ?? 1) < 0.25) || (world.aircraft?.length > 0) || (world.transferOrders?.length > 0) || world.effects.length > 0 || renderer.hasActivePing?.() || renderer.hasParticles?.());
   const idleDue = timestamp - lastDraw >= IDLE_REDRAW_MS;
   if (due && (renderer.consumeDirty() || animating || idleDue)) {
     if (lastDraw && animating) governor.sample(timestamp - lastDraw, quality.fpsCap);

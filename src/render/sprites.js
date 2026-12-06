@@ -160,8 +160,12 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
   const frame = { cx, cy, s, left, top, tile };
 
   if (quality.shadows) {
-    ctx.fillStyle = "rgba(0,0,0,.4)";
+    ctx.fillStyle = quality.lighting ? "rgba(0,0,0,.46)" : "rgba(0,0,0,.4)";
     ctx.fillRect(left + tile * 0.08, top + tile * 0.12, s, s);
+    if (quality.lighting) {
+      ctx.fillStyle = "rgba(0,0,0,.18)";
+      ctx.fillRect(left + tile * 0.12, top + tile * 0.16, s + tile * 0.04, s + tile * 0.04);
+    }
   }
   ctx.fillStyle = PALETTE.ink;
   ctx.fillRect(left - tile * 0.04, top - tile * 0.04, s + tile * 0.08, s + tile * 0.08);
@@ -178,6 +182,15 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
     ctx.fillStyle = PALETTE.ink; ctx.fillRect(cx - tile * 0.08, cy - tile * 0.08, tile * 0.16, tile * 0.16);
   } else {
     slab(ctx, left, top, s, ownerColor, "#121719");
+    if (quality.lighting) {
+      ctx.strokeStyle = "rgba(255,255,255,.15)";
+      ctx.lineWidth = Math.max(1, tile * 0.03);
+      ctx.beginPath();
+      ctx.moveTo(left + 1, top + s - 1);
+      ctx.lineTo(left + 1, top + 1);
+      ctx.lineTo(left + s - 1, top + 1);
+      ctx.stroke();
+    }
     if (quality.details) {
       ctx.strokeStyle = "rgba(15,20,22,.62)"; ctx.lineWidth = Math.max(1, tile * 0.035);
       ctx.beginPath();

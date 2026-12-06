@@ -4,13 +4,13 @@ export const LEVELS = ["low", "medium", "high", "ultra"];
 export const FPS_CAPS = [0, 30, 60]; // 0 = 跟隨螢幕更新率
 
 export const PRESETS = Object.freeze({
-  low:    { label: "低",   maxPixelRatio: 1,   resolution: 0.75, fpsCap: 30, shadows: false, terrainTexture: false, paths: false, details: false },
-  medium: { label: "中",   maxPixelRatio: 1.5, resolution: 1,    fpsCap: 60, shadows: true,  terrainTexture: false, paths: true,  details: true },
-  high:   { label: "高",   maxPixelRatio: 2,   resolution: 1,    fpsCap: 60, shadows: true,  terrainTexture: true,  paths: true,  details: true },
-  ultra:  { label: "極致", maxPixelRatio: 3,   resolution: 1,    fpsCap: 0,  shadows: true,  terrainTexture: true,  paths: true,  details: true }
+  low:    { label: "低",   maxPixelRatio: 1,   resolution: 0.75, fpsCap: 30, shadows: false, terrainTexture: false, paths: false, details: false, lighting: false, particles: false },
+  medium: { label: "中",   maxPixelRatio: 1.5, resolution: 1,    fpsCap: 60, shadows: true,  terrainTexture: false, paths: true,  details: true,  lighting: false, particles: false },
+  high:   { label: "高",   maxPixelRatio: 2,   resolution: 1,    fpsCap: 60, shadows: true,  terrainTexture: true,  paths: true,  details: true,  lighting: true,  particles: false },
+  ultra:  { label: "極致", maxPixelRatio: 3,   resolution: 1,    fpsCap: 0,  shadows: true,  terrainTexture: true,  paths: true,  details: true,  lighting: true,  particles: true }
 });
 
-const TOGGLES = ["shadows", "terrainTexture", "paths", "details"];
+const TOGGLES = ["shadows", "terrainTexture", "paths", "details", "lighting", "particles"];
 const { label: _label, ...HIGH_VALUES } = PRESETS.high;
 export const DEFAULT_SETTINGS = Object.freeze({ preset: "auto", ...HIGH_VALUES, showFps: false });
 

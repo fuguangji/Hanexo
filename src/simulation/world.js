@@ -13,7 +13,7 @@ import {
 } from "./tech.js";
 import { isCellExplored, updateVision } from "./vision.js";
 
-const MOVE_INTERVAL = 0.18;
+export const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 export const MAX_BUILDING_LEVEL = 5;
 
@@ -860,6 +860,7 @@ function enemyInUnitRange(world, unit) {
 
 function advanceUnits(world, dt) {
   for (const unit of world.units) {
+    unit.stepAge = (unit.stepAge ?? 1) + dt;
     if (unit.repathCd > 0) unit.repathCd = Math.max(0, unit.repathCd - dt);
     if (unit.stun > 0) continue;
     // 通訊兵往返偵察流程
@@ -974,6 +975,10 @@ function advanceUnits(world, dt) {
         continue;
       }
       unit.waitTicks = 0;
+      unit.prevX = unit.x;
+      unit.prevY = unit.y;
+      unit.facing = Math.atan2(next.y - unit.y, next.x - unit.x);
+      unit.stepAge = 0;
       unit.x = next.x;
       unit.y = next.y;
       unit.path.shift();
