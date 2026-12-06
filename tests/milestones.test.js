@@ -596,3 +596,21 @@ test("Endless mode: defeating all HQs never ends match, respawns in varied secto
   assert.equal(restored.endless, true);
   assert.equal(restored.endlessWave, endless.endlessWave);
 });
+
+test("Epic pace scale, farther frontline bases, tougher HQs & AI wall/barracks fortification", () => {
+  const std = createWorld({ enemyAI: true });
+  const epic = createWorld({ enemyAI: true, threeWay: true, epic: true });
+  const stdHq = std.structures.find(s => s.id === "hq-enemy");
+  const epicEnemy = epic.structures.find(s => s.id === "hq-enemy");
+  const epicRival = epic.structures.find(s => s.id === "hq-rival");
+  assert.ok(stdHq.hp >= 1800, "standard enemy HQ fortified");
+  assert.ok(epicEnemy.x >= 70, `epic mode pushes frontline farther (${epicEnemy.x})`);
+  assert.ok(epicEnemy.hp >= 3600 && epicRival.hp >= 3600, "epic HQs get 1.5x durability");
+
+  run(std, 260);
+  assert.ok(std.structures.some(s => s.owner === "enemy" && s.type === "wall"), "AI constructs outer defense walls");
+  assert.ok(std.structures.some(s => s.owner === "enemy" && s.type === "barracks"), "AI constructs barracks");
+
+  const restored = deserializeWorld(serializeWorld(epic));
+  assert.equal(restored.epic, true);
+});

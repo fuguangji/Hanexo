@@ -74,6 +74,7 @@ let tutorialMode = false;
 let multiEnemyMode = false;
 let threeWayMode = false;
 let endlessMode = false;
+let epicMode = false;
 let radarIndex = 0;
 let lastFrame = 0;
 let lastDraw = 0;
@@ -209,14 +210,15 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startGame({ tutorial = false, multiEnemy = false, threeWay = false, endless = false, loadedWorld = null } = {}) {
+function startGame({ tutorial = false, multiEnemy = false, threeWay = false, endless = false, epic = epicMode, loadedWorld = null } = {}) {
   session += 1;
   const id = session;
   tutorialMode = tutorial;
   multiEnemyMode = loadedWorld ? Boolean(loadedWorld.multiEnemy) : Boolean(multiEnemy);
   threeWayMode = loadedWorld ? Boolean(loadedWorld.threeWay) : Boolean(threeWay);
   endlessMode = loadedWorld ? Boolean(loadedWorld.endless) : Boolean(endless);
-  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode });
+  epicMode = loadedWorld ? Boolean(loadedWorld.epic) : Boolean(epic);
+  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode });
   if (tutorial && !world.tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
@@ -649,12 +651,21 @@ document.addEventListener("pointerdown", event => {
 $("#speed-cycle").addEventListener("click", () => setSpeed(speed >= 4 ? 0.5 : stepSpeed(speed, 1)));
 
 // ---------- 事件綁定 ----------
+document.querySelectorAll("[data-pace]").forEach(button => button.addEventListener("click", () => {
+  epicMode = button.dataset.pace === "epic";
+  document.querySelectorAll("[data-pace]").forEach(btn => {
+    const active = btn === button;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}));
+$("#home-load-save")?.addEventListener("click", () => saveDialog.open());
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.mode === "personal") startGame();
-  else if (button.dataset.mode === "multi") startGame({ multiEnemy: true });
-  else if (button.dataset.mode === "threeway") startGame({ threeWay: true });
-  else if (button.dataset.mode === "endless") startGame({ endless: true });
-  else if (button.dataset.mode === "tutorial") startGame({ tutorial: true });
+  if (button.dataset.mode === "personal") startGame({ epic: epicMode });
+  else if (button.dataset.mode === "multi") startGame({ multiEnemy: true, epic: epicMode });
+  else if (button.dataset.mode === "threeway") startGame({ threeWay: true, epic: epicMode });
+  else if (button.dataset.mode === "endless") startGame({ endless: true, epic: epicMode });
+  else if (button.dataset.mode === "tutorial") startGame({ tutorial: true, epic: false });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
@@ -674,7 +685,7 @@ $("#result-continue").addEventListener("click", () => {
   }
 });
 $("#result-load").addEventListener("click", () => saveDialog.open());
-$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode }));
+$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode }));
 // 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;

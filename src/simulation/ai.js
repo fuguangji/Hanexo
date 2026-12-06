@@ -14,8 +14,8 @@ import {
  */
 const TICK = 2;
 const FIRST_WAVE = 300;
-const MIN_WAVE_GAP = 70;
-const AI_MAX_UPGRADE_LEVEL = 3;
+const MIN_WAVE_GAP = 65;
+const AI_MAX_UPGRADE_LEVEL = 4;
 
 const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
@@ -181,8 +181,9 @@ function maintainBase(world, ai, owner, hq) {
     repairBuilding(world, damaged.id, owner);
   }
   if (ai.planIndex < 8 || ai.upgradeTimer > 0) return;
+  const maxLevel = world.epic ? 5 : AI_MAX_UPGRADE_LEVEL;
   const targets = world.structures
-    .filter(s => s.owner === owner && s.hp > 0 && s.level < AI_MAX_UPGRADE_LEVEL && ["hq", "aaTower", "gunTurret", "thermalPlant", "barracks"].includes(s.type))
+    .filter(s => s.owner === owner && s.hp > 0 && s.level < maxLevel && ["hq", "aaTower", "gunTurret", "thermalPlant", "barracks"].includes(s.type))
     .sort((a, b) => a.level - b.level);
   for (const target of targets) {
     const cost = getUpgradeCost(target);
@@ -249,9 +250,10 @@ function chooseUnitKind(world, owner, hq, army) {
 
 function train(world, ai, owner, hqs) {
   const maxCap = unitCapFor(world, owner);
+  const epicBonus = world.epic ? 4 : 0;
   const cap = ai.wave === 0
     ? 4
-    : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 6 : 4) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0));
+    : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 7 : 5) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0) + epicBonus);
   if ((ai.planIndex < 7 && !hqs.some(h => (h.aiPlanIndex || 0) >= 7)) || unitCount(world, owner) >= cap) return;
   const army = world.units.filter(u => u.owner === owner && u.hp > 0);
   const trainers = world.structures.filter(s => s.owner === owner && s.hp > 0 && (s.type === "barracks" || s.type === "hq"));

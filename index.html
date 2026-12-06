@@ -29,18 +29,61 @@
 
     <section id="home-screen" class="screen home-screen">
       <div class="nameplate plate">
-        <h1>HANEXO</h1>
-        <p class="hero-copy">鋼鐵、燃料、產線與補給。從一座前進基地，建立完整的工業戰區。</p>
-        <div class="mode-grid">
-          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・單敵營戰局</small></button>
-          <button type="button" class="mode-card is-on" data-mode="multi"><span class="led on" aria-hidden="true"></span><strong>多敵營模式</strong><small>三座敵軍要塞聯防・完整後期體驗</small></button>
-          <button type="button" class="mode-card is-on" data-mode="threeway"><span class="led on" aria-hidden="true"></span><strong>三方混戰</strong><small>玩家 vs 紅軍 vs 紫軍・3 家大亂鬥</small></button>
-          <button type="button" class="mode-card is-on" data-mode="endless"><span class="led on" aria-hidden="true"></span><strong>無盡模式</strong><small>敵方多點東山再起・場上最多 4 組</small></button>
-          <button type="button" class="mode-card is-on" data-mode="tutorial"><span class="led on" aria-hidden="true"></span><strong>教學模式</strong><small>一步步學會建造、發電與戰鬥</small></button>
-          <button type="button" class="mode-card is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
-          <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
+        <div class="hero-top">
+          <span class="hero-kicker">INDUSTRIAL REAL-TIME STRATEGY · M1–M7</span>
+          <h1>HANEXO</h1>
+          <p class="hero-copy">從一座前線指揮部開始，鋪設採集、電網與自動物流鏈，解鎖 28 項工業／空戰政策，在無限延展的戰區中推進戰線。</p>
+          <div class="hero-highlights" aria-label="核心系統特色">
+            <span class="hero-tag">無限 Chunk 地形 × 高密度礦脈</span>
+            <span class="hero-tag">Lv 1–5 升級 × 自動補給線</span>
+            <span class="hero-tag">陸空協同作戰 × 智慧多陣營 AI</span>
+          </div>
         </div>
-        <p class="home-footnote">訪客可直接遊玩；登入共用帳號後會連結身分。畫質可在右上角「畫質設定」調整。</p>
+
+        <div class="home-toolbar">
+          <div class="pace-switch" role="group" aria-label="戰局規模與節奏">
+            <span class="pace-label">戰局規模</span>
+            <button type="button" class="small-button pace-btn active" data-pace="standard" aria-pressed="true">標準對戰</button>
+            <button type="button" class="small-button pace-btn" data-pace="epic" aria-pressed="false" title="敵營外推 +16 格遠距縱深、總部耐久 ×1.5、高強度長期戰役">史詩長局</button>
+          </div>
+          <button type="button" id="home-load-save" class="small-button" title="直接從本機存檔或 JSON 匯入接續戰局">讀取近期存檔</button>
+        </div>
+
+        <div class="mode-grid">
+          <button type="button" class="mode-card is-on" data-mode="personal">
+            <span class="led on" aria-hidden="true"></span>
+            <div class="mode-head"><strong>個人模式</strong><span class="mode-badge">1v1</span></div>
+            <small>經典單挑戰局・標準攻防練習與科技測試</small>
+          </button>
+          <button type="button" class="mode-card is-on" data-mode="multi">
+            <span class="led on" aria-hidden="true"></span>
+            <div class="mode-head"><strong>多敵營模式</strong><span class="mode-badge">1v3 要塞</span></div>
+            <small>遠距三座敵軍要塞聯防・考驗據點跳板與補給線</small>
+          </button>
+          <button type="button" class="mode-card is-on" data-mode="threeway">
+            <span class="led on" aria-hidden="true"></span>
+            <div class="mode-head"><strong>三方混戰</strong><span class="mode-badge">3家亂鬥</span></div>
+            <small>玩家 vs 紅軍 vs 紫軍・雙 AI 各自建基地搶據點</small>
+          </button>
+          <button type="button" class="mode-card is-on is-featured" data-mode="endless">
+            <span class="led on" aria-hidden="true"></span>
+            <div class="mode-head"><strong>無盡模式</strong><span class="mode-badge accent">最多 4 組</span></div>
+            <small>敵營跨象限隨機東山再起・永不結束的無限戰區</small>
+          </button>
+          <button type="button" class="mode-card is-on" data-mode="tutorial">
+            <span class="led on" aria-hidden="true"></span>
+            <div class="mode-head"><strong>教學模式</strong><span class="mode-badge">12 步驟</span></div>
+            <small>互動引導建造、發電、調撥、出兵與防禦基礎</small>
+          </button>
+        </div>
+
+        <div class="mode-future-strip">
+          <span class="future-label">多人聯機路線圖</span>
+          <button type="button" class="mode-pill is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
+          <button type="button" class="mode-pill is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
+        </div>
+
+        <p class="home-footnote">訪客可直接遊玩；右上角「設定」可調整畫質與 FPS、「說明」查看快捷鍵。登入共用帳號後會連結身分。</p>
       </div>
     </section>
 

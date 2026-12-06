@@ -17,7 +17,7 @@ const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 export const MAX_BUILDING_LEVEL = 5;
 
-export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, endless = false, seed = DEFAULT_SEED } = {}) {
+export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, endless = false, epic = false, seed = DEFAULT_SEED } = {}) {
   const baseStructs = (threeWay || endless)
     ? THREE_WAY_STRUCTURES
     : (multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES);
@@ -26,6 +26,7 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     multiEnemy: Boolean(multiEnemy),
     threeWay: Boolean(threeWay),
     endless: Boolean(endless),
+    epic: Boolean(epic),
     endlessRespawnTimer: endless ? 28 : 0,
     endlessWave: 0,
     chunks: new Map(),
@@ -41,9 +42,12 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y)),
     aircraft: [],
     structures: baseStructs.map(item => {
-      const b = makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null);
-      if ((item.owner === "enemy" || item.owner === "rival") && item.type === "hq") {
-        b.hp = (multiEnemy || threeWay || endless) ? 1400 : 1200;
+      const isHostileHq = (item.owner === "enemy" || item.owner === "rival") && item.type === "hq";
+      const sx = isHostileHq && epic ? item.x + 16 : item.x;
+      const b = makeBuilding(item.id, item.type, item.owner, sx, item.y, item.inventory || {}, item.label || null);
+      if (isHostileHq) {
+        const baseHp = (multiEnemy || threeWay || endless) ? 2400 : 1800;
+        b.hp = epic ? Math.round(baseHp * 1.5) : baseHp;
         b.maxHp = b.hp;
       }
       return b;
@@ -1178,7 +1182,7 @@ export function spawnEndlessEnemyBase(world) {
   let chosen = null;
   for (let i = 0; i < ENDLESS_SECTORS.length && !chosen; i++) {
     const [sx, sy] = ENDLESS_SECTORS[(wave * 3 + i) % ENDLESS_SECTORS.length];
-    const dist = 30 + ((wave * 5 + i * 3) % 14);
+    const dist = (world.epic ? 48 : 38) + ((wave * 7 + i * 5) % 18);
     const cx = Math.round(anchor.x + sx * dist);
     const cy = Math.round(anchor.y + sy * dist);
     for (let r = 0; r <= 6 && !chosen; r++) {
@@ -1212,7 +1216,8 @@ export function spawnEndlessEnemyBase(world) {
   };
   const factionName = owner === "rival" ? "紫曜" : "赤焰";
   const hq = makeBuilding(`hq-endless-${world.nextEntityId++}`, "hq", owner, chosen.x, chosen.y, stock, `${factionName}第${wave}據點`);
-  hq.hp = Math.min(2600, Math.round(1300 + wave * 120));
+  const respawnBase = Math.min(3800, Math.round(1800 + wave * 180));
+  hq.hp = world.epic ? Math.round(respawnBase * 1.35) : respawnBase;
   hq.maxHp = hq.hp;
   hq.aiPlanIndex = 0;
   world.structures.push(hq);

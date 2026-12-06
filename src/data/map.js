@@ -26,7 +26,7 @@ export function hash2(x, y, seed = DEFAULT_SEED) {
 export const START_ZONE = { minX: 0, maxX: 47, minY: 0, maxY: 31 };
 
 const SMOOTH_GUARD_POINTS = [
-  [4, 16], [10, 15], [43, 16], [41, 5], [41, 27], [42, 26], [38, 4],
+  [4, 16], [10, 15], [43, 16], [56, 4], [56, 28], [58, 28], [52, 4],
   [24, 7], [24, 25], [20, 5], [21, 5], [33, 6], [34, 6], [34, 13], [16, 26],
   [11, 21], [15, 7], [22, 12], [26, 20], [25, 28], [34, 24]
 ];
@@ -91,20 +91,20 @@ export const MAP_STRUCTURES = [
   { id: "outpost-2", type: "outpost", owner: "neutral", x: 24, y: 25, label: "南部據點" }
 ];
 
-/** 多敵營模式額外據點：提供北、南兩翼完整敵方指揮體系與長線戰場。 */
+/** 多敵營模式額外據點：拉長至遠距北、南兩翼要塞聯防戰場。 */
 export const MULTI_ENEMY_BASES = [
-  { id: "hq-enemy-north", type: "hq", owner: "enemy", x: 41, y: 5, inventory: START_STOCK, label: "北部敵軍要塞" },
-  { id: "hq-enemy-south", type: "hq", owner: "enemy", x: 41, y: 27, inventory: START_STOCK, label: "南部敵軍前哨" }
+  { id: "hq-enemy-north", type: "hq", owner: "enemy", x: 56, y: 4, inventory: START_STOCK, label: "北部敵軍要塞" },
+  { id: "hq-enemy-south", type: "hq", owner: "enemy", x: 56, y: 28, inventory: START_STOCK, label: "南部敵軍前哨" }
 ];
 
 /** 無盡模式場上同時存在的敵營上限。 */
 export const ENDLESS_MAX_GROUPS = 4;
 
-/** 三方混戰模式（玩家 vs 赤焰軍團 vs 紫曜軍團）。 */
+/** 三方混戰模式（玩家 vs 赤焰軍團 vs 紫曜軍團，拉大三方戰略縱深）。 */
 export const THREE_WAY_STRUCTURES = [
   { id: "hq-player", type: "hq", owner: "player", x: 4, y: 16, inventory: START_STOCK },
-  { id: "hq-enemy", type: "hq", owner: "enemy", x: 42, y: 26, inventory: START_STOCK, label: "赤焰軍團總部" },
-  { id: "hq-rival", type: "hq", owner: "rival", x: 38, y: 4, inventory: START_STOCK, label: "紫曜軍團總部" },
+  { id: "hq-enemy", type: "hq", owner: "enemy", x: 58, y: 28, inventory: START_STOCK, label: "赤焰軍團總部" },
+  { id: "hq-rival", type: "hq", owner: "rival", x: 52, y: 4, inventory: START_STOCK, label: "紫曜軍團總部" },
   { id: "outpost-1", type: "outpost", owner: "neutral", x: 24, y: 7, label: "北部據點" },
   { id: "outpost-2", type: "outpost", owner: "neutral", x: 24, y: 25, label: "南部據點" }
 ];
