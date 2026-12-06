@@ -17,6 +17,14 @@ const FIRST_WAVE = 300;
 const MIN_WAVE_GAP = 65;
 const AI_MAX_UPGRADE_LEVEL = 4;
 
+export const AI_DIFFICULTIES = {
+  normal: { label: "標準", stockScale: 1, firstWave: FIRST_WAVE, minWaveGap: MIN_WAVE_GAP, baseWaveGap: 110, extraScale: 1, upgradeTimer: 90, maxLevel: AI_MAX_UPGRADE_LEVEL, capBonus: 0 },
+  hard: { label: "強襲", stockScale: 1.35, firstWave: 245, minWaveGap: 55, baseWaveGap: 92, extraScale: 0.78, upgradeTimer: 65, maxLevel: 5, capBonus: 3 },
+  brutal: { label: "夢魘", stockScale: 1.75, firstWave: 195, minWaveGap: 45, baseWaveGap: 76, extraScale: 0.6, upgradeTimer: 45, maxLevel: 5, capBonus: 6 }
+};
+
+export const aiDifficultySpec = difficulty => AI_DIFFICULTIES[difficulty] || AI_DIFFICULTIES.normal;
+
 const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
   samFactory: ["missile"], jetFactory: ["jet"]
@@ -29,11 +37,12 @@ const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, missil
 const RESERVE = { wood: 40, iron: 15, stone: 40 };
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function createAIState({ waveOffset = 0 } = {}) {
+export function createAIState({ waveOffset = 0, difficulty = "normal" } = {}) {
+  const spec = aiDifficultySpec(difficulty);
   return {
-    timer: 0, wave: 0, waveTimer: FIRST_WAVE + waveOffset,
-    planIndex: 0, extraIndex: 0, extraTimer: EXTRA_INTERVAL,
-    builtExtra: 0, upgradeTimer: 95, outpostTimer: 45
+    timer: 0, wave: 0, waveTimer: spec.firstWave + waveOffset,
+    planIndex: 0, extraIndex: 0, extraTimer: Math.round(EXTRA_INTERVAL * spec.extraScale),
+    builtExtra: 0, upgradeTimer: spec.upgradeTimer, outpostTimer: 45
   };
 }
 
@@ -149,7 +158,10 @@ function build(world, ai, owner, primary, hqs) {
     } else if (hq === primary && ai.extraTimer <= 0) {
       const entry = EXTRA[ai.extraIndex % EXTRA.length];
       const outcome = place(world, entry, owner, primary);
-      if (outcome !== "wait") { ai.extraIndex += 1; ai.extraTimer = EXTRA_INTERVAL; }
+      if (outcome !== "wait") {
+        ai.extraIndex += 1;
+        ai.extraTimer = Math.round(EXTRA_INTERVAL * aiDifficultySpec(world.difficulty).extraScale);
+      }
     }
   }
 }
@@ -181,7 +193,8 @@ function maintainBase(world, ai, owner, hq) {
     repairBuilding(world, damaged.id, owner);
   }
   if (ai.planIndex < 8 || ai.upgradeTimer > 0) return;
-  const maxLevel = world.epic ? 5 : AI_MAX_UPGRADE_LEVEL;
+  const spec = aiDifficultySpec(world.difficulty);
+  const maxLevel = Math.max(world.epic ? 5 : AI_MAX_UPGRADE_LEVEL, spec.maxLevel);
   const targets = world.structures
     .filter(s => s.owner === owner && s.hp > 0 && s.level < maxLevel && ["hq", "aaTower", "gunTurret", "thermalPlant", "barracks"].includes(s.type))
     .sort((a, b) => a.level - b.level);
@@ -190,7 +203,7 @@ function maintainBase(world, ai, owner, hq) {
     if (!cost) continue;
     const spare = Object.entries(cost).every(([r, n]) => (hq.inventory[r] || 0) >= n + (RESERVE[r] || 0));
     if (spare && upgradeBuilding(world, target.id, owner).ok) {
-      ai.upgradeTimer = 90;
+      ai.upgradeTimer = spec.upgradeTimer;
       return;
     }
   }
@@ -250,7 +263,8 @@ function chooseUnitKind(world, owner, hq, army) {
 
 function train(world, ai, owner, hqs) {
   const maxCap = unitCapFor(world, owner);
-  const epicBonus = world.epic ? 4 : 0;
+  const spec = aiDifficultySpec(world.difficulty);
+  const epicBonus = (world.epic ? 4 : 0) + spec.capBonus;
   const cap = ai.wave === 0
     ? 4
     : Math.min(maxCap, (world.multiEnemy || world.threeWay || world.endless ? 7 : 5) + ai.wave * 2 + (world.endless ? hqs.length * 2 : 0) + epicBonus);
@@ -317,8 +331,9 @@ function commandForces(world, ai, owner, hqs) {
     const combatReady = army.filter(u => u.kind !== "engineerBot");
     if (combatReady.length < 2) ai.waveTimer = 22;
     else {
+      const spec = aiDifficultySpec(world.difficulty);
       ai.wave += 1;
-      ai.waveTimer = Math.max(MIN_WAVE_GAP, 110 - ai.wave * 6);
+      ai.waveTimer = Math.max(spec.minWaveGap, spec.baseWaveGap - ai.wave * 6);
       for (const unit of combatReady) unit.mission = "attack";
       const airfield = world.structures.find(s => s.owner === owner && s.type === "airfield" && s.hp > 0 && (s.inventory.jet || 0) >= 1);
       if (airfield) launchSortie(world, airfield.id, "jet");

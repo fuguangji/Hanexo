@@ -1,8 +1,8 @@
 import { findPath } from "./pathfinding.js";
-import { CHUNK_SIZE, DEFAULT_SEED, ENDLESS_MAX_GROUPS, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, THREE_WAY_STRUCTURES, hash2, terrainAt } from "../data/map.js";
+import { CHUNK_SIZE, DEFAULT_SEED, ENDLESS_MAX_GROUPS, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, THREE_WAY_STRUCTURES, hash2, parseSeed, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
 import { UNIT_TYPES, advanceCombat, advanceTraining, buildingMaxHp, createUnit, destroyBuilding, isHostile, unitCapFor } from "./combat.js";
-import { advanceAI, createAIState } from "./ai.js";
+import { advanceAI, aiDifficultySpec, createAIState } from "./ai.js";
 import {
   BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS, RESOURCE_NODE_DEFINITIONS,
   canFit, createInventory, hasInputs, inventoryUsed, transferDistance
@@ -17,12 +17,16 @@ const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
 export const MAX_BUILDING_LEVEL = 5;
 
-export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, endless = false, epic = false, seed = DEFAULT_SEED } = {}) {
+export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = false, endless = false, epic = false, difficulty = "normal", seed = DEFAULT_SEED } = {}) {
+  const resolvedDifficulty = ["normal", "hard", "brutal"].includes(difficulty) ? difficulty : "normal";
+  const resolvedSeed = parseSeed(seed);
+  const diffSpec = aiDifficultySpec(resolvedDifficulty);
   const baseStructs = (threeWay || endless)
     ? THREE_WAY_STRUCTURES
     : (multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES);
   const world = {
-    seed: seed >>> 0,
+    seed: resolvedSeed,
+    difficulty: resolvedDifficulty,
     multiEnemy: Boolean(multiEnemy),
     threeWay: Boolean(threeWay),
     endless: Boolean(endless),
@@ -33,6 +37,7 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     _cellRows: new Map(),
     elapsedSeconds: 0,
     selectedUnitIds: [],
+    controlGroups: {},
     selectedBuildingId: null,
     selectedNodeId: null,
     selectedTile: null,
@@ -44,7 +49,10 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     structures: baseStructs.map(item => {
       const isHostileHq = (item.owner === "enemy" || item.owner === "rival") && item.type === "hq";
       const sx = isHostileHq && epic ? item.x + 16 : item.x;
-      const b = makeBuilding(item.id, item.type, item.owner, sx, item.y, item.inventory || {}, item.label || null);
+      const inventory = isHostileHq && diffSpec.stockScale !== 1
+        ? Object.fromEntries(Object.entries(item.inventory || {}).map(([k, v]) => [k, Math.round(v * diffSpec.stockScale)]))
+        : (item.inventory || {});
+      const b = makeBuilding(item.id, item.type, item.owner, sx, item.y, inventory, item.label || null);
       if (isHostileHq) {
         const baseHp = (multiEnemy || threeWay || endless) ? 2400 : 1800;
         b.hp = epic ? Math.round(baseHp * 1.5) : baseHp;
@@ -64,8 +72,8 @@ export function createWorld({ enemyAI = false, multiEnemy = false, threeWay = fa
     },
     tech: createTechState(),
     effects: [],
-    ai: enemyAI ? createAIState() : null,
-    rivalAi: enemyAI && (threeWay || endless) ? createAIState({ waveOffset: 25 }) : null,
+    ai: enemyAI ? createAIState({ difficulty: resolvedDifficulty }) : null,
+    rivalAi: enemyAI && (threeWay || endless) ? createAIState({ waveOffset: 25, difficulty: resolvedDifficulty }) : null,
     capturedCells: 0
   };
   world.cells = createCellView(world);
@@ -258,6 +266,69 @@ export function selectSameKindInBounds(world, kind, bounds) {
   world.selectedTile = null;
   world.selectedUnitIds = selected;
   return selected.length;
+}
+
+/** 清理編隊中已陣亡或消失的單位 ID。 */
+export function pruneControlGroups(world) {
+  if (!world?.controlGroups) return;
+  const alive = new Set(world.units.filter(u => u.owner === "player" && u.hp > 0).map(u => u.id));
+  for (const key of Object.keys(world.controlGroups)) {
+    const kept = (world.controlGroups[key] || []).filter(id => alive.has(id));
+    if (kept.length) world.controlGroups[key] = kept;
+    else delete world.controlGroups[key];
+  }
+}
+
+/** 將目前選取的我方單位指派到第 1～9 編隊；無選取時清除該編隊。 */
+export function assignControlGroup(world, slot) {
+  const key = String(slot);
+  if (!/^[1-9]$/.test(key)) return { ok: false, action: "invalid", count: 0 };
+  if (!world.controlGroups) world.controlGroups = {};
+  const alive = new Set(world.units.filter(u => u.owner === "player" && u.hp > 0).map(u => u.id));
+  const ids = (world.selectedUnitIds || []).filter(id => alive.has(id));
+  if (!ids.length) {
+    delete world.controlGroups[key];
+    return { ok: true, action: "clear", slot: Number(key), count: 0 };
+  }
+  world.controlGroups[key] = [...new Set(ids)];
+  return { ok: true, action: "set", slot: Number(key), count: world.controlGroups[key].length };
+}
+
+/** 選取第 1～9 編隊的存活單位並回傳質心座標（供雙擊／連按跳轉鏡頭）。 */
+export function selectControlGroup(world, slot) {
+  const key = String(slot);
+  pruneControlGroups(world);
+  const ids = world.controlGroups?.[key] || [];
+  if (!ids.length) return { ok: false, slot: Number(key), ids: [], center: null };
+  const units = world.units.filter(u => ids.includes(u.id) && u.hp > 0);
+  if (!units.length) {
+    delete world.controlGroups[key];
+    return { ok: false, slot: Number(key), ids: [], center: null };
+  }
+  world.selectedBuildingId = null;
+  world.selectedNodeId = null;
+  world.selectedTile = null;
+  world.selectedUnitIds = units.map(u => u.id);
+  const cx = units.reduce((sum, u) => sum + u.x, 0) / units.length;
+  const cy = units.reduce((sum, u) => sum + u.y, 0) / units.length;
+  return { ok: true, slot: Number(key), ids: world.selectedUnitIds, center: { x: cx + 0.5, y: cy + 0.5 } };
+}
+
+/** 回傳各有效編隊摘要（編號、人數、重心座標）供畫布列顯示。 */
+export function getControlGroupsSummary(world) {
+  pruneControlGroups(world);
+  const byId = new Map(world.units.map(u => [u.id, u]));
+  const out = [];
+  for (let slot = 1; slot <= 9; slot++) {
+    const ids = world.controlGroups?.[String(slot)];
+    if (!ids?.length) continue;
+    const members = ids.map(id => byId.get(id)).filter(Boolean);
+    if (!members.length) continue;
+    const cx = members.reduce((sum, u) => sum + u.x, 0) / members.length;
+    const cy = members.reduce((sum, u) => sum + u.y, 0) / members.length;
+    out.push({ slot, count: members.length, ids: members.map(u => u.id), center: { x: cx + 0.5, y: cy + 0.5 } });
+  }
+  return out;
 }
 
 function approachSpot(world, unit, foe) {
@@ -1209,7 +1280,7 @@ export function spawnEndlessEnemyBase(world) {
       if (c.terrain === "water") c.terrain = "plain";
     }
   }
-  const scale = Math.min(2.4, 1 + wave * 0.14);
+  const scale = Math.min(2.4, 1 + wave * 0.14) * aiDifficultySpec(world.difficulty).stockScale;
   const stock = {
     wood: Math.round(300 * scale), stone: Math.round(250 * scale),
     iron: Math.round(70 * scale), copper: Math.round(20 * scale), oil: Math.round(20 * scale)

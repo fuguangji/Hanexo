@@ -46,6 +46,17 @@
             <button type="button" class="small-button pace-btn active" data-pace="standard" aria-pressed="true">標準對戰</button>
             <button type="button" class="small-button pace-btn" data-pace="epic" aria-pressed="false" title="敵營外推 +16 格遠距縱深、總部耐久 ×1.5、高強度長期戰役">史詩長局</button>
           </div>
+          <div class="pace-switch" role="group" aria-label="AI 難度">
+            <span class="pace-label">AI 難度</span>
+            <button type="button" class="small-button diff-btn active" data-difficulty="normal" aria-pressed="true">標準</button>
+            <button type="button" class="small-button diff-btn" data-difficulty="hard" aria-pressed="false" title="AI 起始補給 ×1.35、進攻波次更快、兵力上限 +3">強襲</button>
+            <button type="button" class="small-button diff-btn" data-difficulty="brutal" aria-pressed="false" title="AI 起始補給 ×1.75、首波提前、高階防線極速成形、兵力上限 +6">夢魘</button>
+          </div>
+          <div class="seed-box">
+            <label class="pace-label" for="seed-input">地圖種子</label>
+            <input id="seed-input" class="field-control seed-input" type="text" value="0x48414E45" placeholder="輸入種子或留白使用預設" aria-label="地圖種子" />
+            <button type="button" id="seed-random" class="small-button" title="隨機產生一張全新地形與礦點分布">隨機種子</button>
+          </div>
           <button type="button" id="home-load-save" class="small-button" title="直接從本機存檔或 JSON 匯入接續戰局">讀取近期存檔</button>
         </div>
 
@@ -138,7 +149,15 @@
               <button id="view-fit" type="button" class="map-tool" aria-label="顯示整張地圖" title="顯示整張地圖（F）"><span data-icon="fit"></span></button>
               <button id="view-hq" type="button" class="map-tool labeled" aria-label="回到總部" title="回到總部（H）"><span data-icon="hq"></span><span class="btn-label">總部</span></button>
             </div>
-            <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
+            <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="world-meta-readout" title="地圖種子與 AI 難度"></span><span id="fps-readout" hidden>0 FPS</span></div>
+            <div id="squad-bar" class="squad-bar" role="group" aria-label="部隊編隊快捷列" hidden></div>
+            <div id="minimap-wrap" class="minimap-wrap plate" aria-label="戰術小地圖">
+              <div class="minimap-head">
+                <span class="minimap-title">戰術雷達</span>
+                <button type="button" id="minimap-toggle" class="tiny-button minimap-toggle" aria-expanded="true" title="收合戰術小地圖">−</button>
+              </div>
+              <canvas id="minimap-canvas" class="minimap-canvas" width="176" height="132" aria-label="可點擊跳鏡與右鍵派兵的戰術小地圖"></canvas>
+            </div>
             <div id="pause-badge" class="pause-badge" role="status" hidden><span class="led" aria-hidden="true"></span>已暫停</div>
             <button type="button" id="attack-alert" class="attack-alert" hidden><span data-icon="defense"></span><span id="attack-alert-text">基地遭受敵襲！點擊查看</span></button>
             <button type="button" id="enemy-radar" class="enemy-radar" title="點擊鎖定並掃描下一座敵對指揮部方位" hidden><span data-icon="crosshair"></span><span id="enemy-radar-text">敵營 1</span></button>

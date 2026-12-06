@@ -4,6 +4,26 @@
  */
 /** 預設世界種子；同一種子產生的地形與礦點完全相同。 */
 export const DEFAULT_SEED = 0x48414e45;
+
+/** 將使用者輸入的數字、十六進位或任意字串轉為合法 32 位元無號種子。 */
+export function parseSeed(raw) {
+  if (raw === null || raw === undefined) return DEFAULT_SEED;
+  if (typeof raw === "number") return Number.isFinite(raw) ? ((raw >>> 0) || DEFAULT_SEED) : DEFAULT_SEED;
+  const text = String(raw).trim();
+  if (!text) return DEFAULT_SEED;
+  if (/^0x[0-9a-f]+$/i.test(text) || /^-?\d+$/.test(text)) {
+    return (Number(text) >>> 0) || DEFAULT_SEED;
+  }
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) || DEFAULT_SEED;
+}
+
+/** 將種子格式化為 8 碼十六進位字串（如 0x48414E45）。 */
+export const formatSeed = seed => `0x${((seed >>> 0) || DEFAULT_SEED).toString(16).toUpperCase().padStart(8, "0")}`;
 /** 地圖以 CHUNK_SIZE × CHUNK_SIZE 的區塊延伸，無邊界。 */
 export const CHUNK_SIZE = 32;
 

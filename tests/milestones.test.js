@@ -4,11 +4,13 @@ import {
   createWorld, advanceWorld, buildAt, createAutoRoute, removeAutoRoute, upgradeBuilding, getUpgradeCost,
   repairBuilding, getRepairCost, getExtractionInfo, toggleAutoRoutePaused, toggleAutoRouteAir,
   enableDefaultAutoRoute, createAutoSupplyFromHQ, issueMove, selectAt, startScoutMission, selectSameKindInBounds,
+  assignControlGroup, selectControlGroup, getControlGroupsSummary,
   getHQ, setBuildingOutput, getResourceFlowSummary, MAX_BUILDING_LEVEL
 } from "../src/simulation/world.js";
 import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS, RECIPES } from "../src/simulation/economy.js";
 import { UNIT_CAP, MAX_UNIT_CAP, UNIT_TYPES, createUnit, damageEntity, demolishBuilding, destroyBuilding, isHostile, launchSortie, setAutoTrain, trainUnit, unitCapFor, unitCount } from "../src/simulation/combat.js";
-import { ENDLESS_MAX_GROUPS, MAP_NODES, terrainAt } from "../src/data/map.js";
+import { DEFAULT_SEED, ENDLESS_MAX_GROUPS, MAP_NODES, formatSeed, parseSeed, terrainAt } from "../src/data/map.js";
+import { collectMinimapMarkers, computeMinimapBounds } from "../src/ui/minimap.js";
 import { setPolicy, unlockAllTech, productionProfile, powerFactor } from "../src/simulation/tech.js";
 import { computeVisibleSet, isCellExplored, isCellVisible, updateVision, visionRadiusForStructure } from "../src/simulation/vision.js";
 import { iconNames } from "../src/ui/icons.js";
@@ -613,4 +615,62 @@ test("Epic pace scale, farther frontline bases, tougher HQs & AI wall/barracks f
 
   const restored = deserializeWorld(serializeWorld(epic));
   assert.equal(restored.epic, true);
+});
+
+test("Custom seeds, AI difficulty presets, unit control groups & minimap FoW filtering", () => {
+  // 1. Seed parsing & distinct map generation
+  assert.equal(parseSeed("0x48414e45"), DEFAULT_SEED);
+  assert.equal(formatSeed(DEFAULT_SEED), "0x48414E45");
+  const namedSeed = parseSeed("Hanexo-Arena-99");
+  assert.notEqual(namedSeed, DEFAULT_SEED);
+  const wA = createWorld({ seed: "alpha-seed" });
+  const wB = createWorld({ seed: "beta-seed" });
+  assert.notEqual(wA.seed, wB.seed);
+  const terrainsA = [];
+  const terrainsB = [];
+  for (let y = 0; y < 24; y++) {
+    terrainsA.push(terrainAt(-10 + y, 35, wA.seed));
+    terrainsB.push(terrainAt(-10 + y, 35, wB.seed));
+  }
+  assert.notDeepEqual(terrainsA, terrainsB, "different seeds produce distinct procedural terrain");
+
+  // 2. AI difficulty tiers scale starting stock & aggression cadence
+  const normalW = createWorld({ enemyAI: true, difficulty: "normal" });
+  const brutalW = createWorld({ enemyAI: true, difficulty: "brutal", seed: "custom-brutal" });
+  const normalHq = normalW.structures.find(s => s.id === "hq-enemy");
+  const brutalHq = brutalW.structures.find(s => s.id === "hq-enemy");
+  assert.ok(brutalHq.inventory.wood > normalHq.inventory.wood, "brutal difficulty boosts AI starting resources");
+  assert.ok(brutalW.ai.waveTimer < normalW.ai.waveTimer, "brutal AI launches first wave sooner");
+
+  // 3. Control groups: assign, prune dead units, select & serialize
+  const cgWorld = createWorld({ enemyAI: true, difficulty: "hard", seed: "squad-seed" });
+  const playerUnits = cgWorld.units.filter(u => u.owner === "player");
+  assert.ok(playerUnits.length >= 2);
+  cgWorld.selectedUnitIds = playerUnits.map(u => u.id);
+  const setRes = assignControlGroup(cgWorld, 2);
+  assert.equal(setRes.action, "set");
+  assert.equal(setRes.count, playerUnits.length);
+
+  // Remove first unit -> summary & recall prune dead unit cleanly
+  cgWorld.units = cgWorld.units.filter(u => u.id !== playerUnits[0].id);
+  const summary = getControlGroupsSummary(cgWorld);
+  assert.equal(summary.length, 1);
+  assert.equal(summary[0].slot, 2);
+  assert.equal(summary[0].count, playerUnits.length - 1);
+
+  const restoredCg = deserializeWorld(serializeWorld(cgWorld));
+  assert.equal(restoredCg.difficulty, "hard");
+  assert.equal(restoredCg.seed, cgWorld.seed);
+  const recalled = selectControlGroup(restoredCg, 2);
+  assert.equal(recalled.ok, true);
+  assert.equal(recalled.ids.length, playerUnits.length - 1);
+
+  // 4. Minimap markers & bounds respect Fog of War (never leak unseen enemy units or bases)
+  const fogEnemy = createUnit("fog-e1", "伏兵", 43, 15, "enemy");
+  cgWorld.units.push(fogEnemy);
+  const bounds = computeMinimapBounds(cgWorld);
+  assert.ok(bounds.width >= 64 && bounds.height >= 48);
+  const markers = collectMinimapMarkers(cgWorld);
+  assert.equal(markers.units.some(u => u.id === "fog-e1"), false, "minimap hides enemy units inside fog of war");
+  assert.equal(markers.structures.some(s => s.id === "hq-enemy"), false, "minimap hides unscouted enemy HQ");
 });

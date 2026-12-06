@@ -1,10 +1,14 @@
 import {
   createWorld, advanceWorld, issueMove, startScoutMission, selectAt, selectUnitsInRect, selectSameKindInBounds,
+  assignControlGroup, selectControlGroup, getControlGroupsSummary,
   enableDefaultAutoRoute, buildAt, checkBuild, getWorldStats, getHQ, getBuildingDefinitions, getResourceDefinitions
 } from "./simulation/world.js";
+import { DEFAULT_SEED, formatSeed, parseSeed } from "./data/map.js";
+import { aiDifficultySpec } from "./simulation/ai.js";
 import { createSfxEngine } from "./audio/sfx.js";
 import { isCellExplored, isCellVisible } from "./simulation/vision.js";
 import { createRenderer } from "./render/renderer.js";
+import { createMinimap } from "./ui/minimap.js";
 import { createInputController } from "./input/controller.js";
 import { createInspector } from "./ui/inspector.js";
 import { createTechPanel } from "./ui/tech-panel.js";
@@ -48,6 +52,8 @@ const sidePanel = $("#side-panel");
 const gameLayout = $(".game-layout");
 const moreMenu = $("#more-menu");
 const dockMove = $("#dock-move");
+const seedInput = $("#seed-input");
+const squadBar = $("#squad-bar");
 const PANEL_KEY = "hanexo.panelOpen";
 const techDialog = $("#tech-dialog");
 const helpDialog = $("#help-dialog");
@@ -75,6 +81,8 @@ let multiEnemyMode = false;
 let threeWayMode = false;
 let endlessMode = false;
 let epicMode = false;
+let difficultyMode = "normal";
+let seedText = formatSeed(DEFAULT_SEED);
 let radarIndex = 0;
 let lastFrame = 0;
 let lastDraw = 0;
@@ -82,10 +90,22 @@ let accumulator = 0;
 let hudAccumulator = 0;
 let noticeTimer = 0;
 let resourceSignature = "";
+let squadSignature = "";
+let lastGroupCall = { slot: 0, at: 0 };
 let fpsFrames = 0;
 let fpsStamp = 0;
 let measuredFps = 0;
 let fpsAnimating = false;
+
+const minimap = createMinimap({
+  canvas: $("#minimap-canvas"),
+  wrap: $("#minimap-wrap"),
+  toggleBtn: $("#minimap-toggle"),
+  getWorld: () => world,
+  getRenderer: () => renderer,
+  onUserView,
+  onCommand: (x, y) => handleMinimapCommand(x, y)
+});
 
 // ---------- 畫質 ----------
 let settings = loadSettings();
@@ -210,7 +230,7 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startGame({ tutorial = false, multiEnemy = false, threeWay = false, endless = false, epic = epicMode, loadedWorld = null } = {}) {
+function startGame({ tutorial = false, multiEnemy = false, threeWay = false, endless = false, epic = epicMode, difficulty = difficultyMode, seed = seedInput?.value || DEFAULT_SEED, loadedWorld = null } = {}) {
   session += 1;
   const id = session;
   tutorialMode = tutorial;
@@ -218,18 +238,25 @@ function startGame({ tutorial = false, multiEnemy = false, threeWay = false, end
   threeWayMode = loadedWorld ? Boolean(loadedWorld.threeWay) : Boolean(threeWay);
   endlessMode = loadedWorld ? Boolean(loadedWorld.endless) : Boolean(endless);
   epicMode = loadedWorld ? Boolean(loadedWorld.epic) : Boolean(epic);
-  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode });
+  difficultyMode = loadedWorld ? (loadedWorld.difficulty || "normal") : difficulty;
+  const resolvedSeed = loadedWorld ? loadedWorld.seed : parseSeed(seed);
+  seedText = formatSeed(resolvedSeed);
+  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode, difficulty: difficultyMode, seed: resolvedSeed });
   if (tutorial && !world.tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
   paused = false; speed = 1; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null;
   resultDismissed = Boolean(world.sandboxContinue);
-  lastTapUnit = null; lastAttackAt = null; hover = null; radarIndex = 0;
+  lastTapUnit = null; lastAttackAt = null; hover = null; radarIndex = 0; lastGroupCall = { slot: 0, at: 0 };
+  minimap.invalidateBackdrop();
+  minimap.setPing(null);
   $("#result-banner").hidden = true;
   attackAlertButton.hidden = true;
   enemyRadarButton.hidden = true;
+  $("#world-meta-readout").textContent = tutorial ? "教學訓練場" : `${aiDifficultySpec(world.difficulty).label} · ${formatSeed(world.seed)}`;
   accumulator = hudAccumulator = lastFrame = lastDraw = 0;
   resourceSignature = "";
+  squadSignature = "";
   input?.dispose();
   input = createInputController({
     canvas, getRenderer: () => renderer, isMoveMode: () => moveMode || attackMoveMode,
@@ -252,6 +279,7 @@ function startGame({ tutorial = false, multiEnemy = false, threeWay = false, end
   requestAnimationFrame(() => { if (renderer && id === session) { resizeCanvas(); setStartView(); updateZoomReadout(); } });
   updateControls();
   updateHud(true);
+  updateSquadBar(true);
   inspector.refresh(true);
   tutorialPanel.refresh(true);
   requestAnimationFrame(timestamp => frame(timestamp, session));
@@ -271,6 +299,9 @@ function returnHome() {
   input?.dispose();
   input = null;
   world = null; renderer = null; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null; resultDismissed = false; lastTapUnit = null; lastAttackAt = null; tutorialMode = false;
+  minimap.setPing(null);
+  squadBar.hidden = true;
+  squadBar.replaceChildren();
   $("#result-banner").hidden = true;
   attackAlertButton.hidden = true;
   enemyRadarButton.hidden = true;
@@ -315,6 +346,7 @@ function frame(timestamp, id) {
         } else if (ev.kind === "underAttack") {
           sfx.play("alert");
           lastAttackAt = { x: ev.x, y: ev.y };
+          minimap.setPing({ x: ev.x, y: ev.y, color: "#e0624a", until: performance.now() + 4200 });
           attackAlertButton.hidden = false;
           clearTimeout(alertHideTimer);
           alertHideTimer = setTimeout(() => { attackAlertButton.hidden = true; }, 6500);
@@ -332,6 +364,7 @@ function frame(timestamp, id) {
     if (lastDraw && animating) governor.sample(timestamp - lastDraw, quality.fpsCap);
     lastDraw = timestamp;
     renderer.draw(world);
+    minimap.draw(world, timestamp);
     fpsFrames += 1;
     fpsAnimating = fpsAnimating || animating;
   }
@@ -399,6 +432,7 @@ function handleTap(clientX, clientY, additive) {
   }
   renderer.invalidate();
   inspector.refresh(true);
+  updateSquadBar();
   syncTutorial();
 }
 
@@ -406,6 +440,90 @@ function handleBoxSelect(rect, additive) {
   selectUnitsInRect(world, renderer.screenRectToCellBounds(rect), additive);
   renderer.invalidate();
   inspector.refresh(true);
+  updateSquadBar();
+  syncTutorial();
+}
+
+function handleMinimapCommand(cellX, cellY) {
+  if (!world || world.winner) return;
+  if (!world.selectedUnitIds.length) { showNotice("請先選取單位再從小地圖右鍵派兵。"); return; }
+  const selectedUnits = world.units.filter(u => world.selectedUnitIds.includes(u.id));
+  if (selectedUnits.length && selectedUnits.every(u => u.kind === "signalScout")) {
+    if (startScoutMission(world, world.selectedUnitIds, cellX, cellY)) {
+      sfx.play("click");
+      showNotice(`通訊兵已出發偵察 (${cellX}, ${cellY})，掃描完成後將自動返航回報！`);
+    } else showNotice("無法前往該偵察位置。");
+  } else if (issueMove(world, world.selectedUnitIds, cellX, cellY, { attackMove: attackMoveMode })) {
+    sfx.play("click");
+    showNotice(`部隊正由小地圖調動至 (${cellX}, ${cellY})`);
+  } else {
+    showNotice("無法抵達該位置。");
+  }
+  renderer?.invalidate();
+  syncTutorial();
+}
+
+function updateSquadBar(force = false) {
+  if (!world) {
+    squadBar.hidden = true;
+    squadBar.replaceChildren();
+    return;
+  }
+  const summary = getControlGroupsSummary(world);
+  const sig = `${summary.map(g => `${g.slot}:${g.count}`).join("|")}|sel:${world.selectedUnitIds.join(",")}`;
+  if (!force && sig === squadSignature) return;
+  squadSignature = sig;
+  if (!summary.length) {
+    squadBar.hidden = true;
+    squadBar.replaceChildren();
+    return;
+  }
+  squadBar.hidden = false;
+  const selectedSet = new Set(world.selectedUnitIds);
+  const nodes = summary.map(group => {
+    const active = selectedSet.size === group.ids.length && group.ids.every(id => selectedSet.has(id));
+    const btn = el("button", `squad-pill${active ? " active" : ""}`);
+    btn.type = "button";
+    btn.title = `第 ${group.slot} 編隊（${group.count} 支）：左鍵選取、雙擊跳鏡、右鍵解除`;
+    btn.append(el("kbd", "", String(group.slot)), el("span", "", `×${group.count}`));
+    btn.addEventListener("click", () => activateControlGroup(group.slot));
+    btn.addEventListener("contextmenu", event => {
+      event.preventDefault();
+      if (world?.controlGroups) delete world.controlGroups[String(group.slot)];
+      updateSquadBar(true);
+      showNotice(`已清除第 ${group.slot} 編隊`);
+    });
+    return btn;
+  });
+  squadBar.replaceChildren(...nodes);
+}
+
+function assignGroupHotkey(slot) {
+  if (!world) return;
+  const res = assignControlGroup(world, slot);
+  updateSquadBar(true);
+  showNotice(res.action === "set"
+    ? `已將 ${res.count} 支單位設為第 ${slot} 編隊（Alt+${slot} 快速呼叫）`
+    : `已清除第 ${slot} 編隊`);
+}
+
+function activateControlGroup(slot) {
+  if (!world || !renderer) return;
+  const res = selectControlGroup(world, slot);
+  if (!res.ok) {
+    showNotice(`第 ${slot} 編隊目前沒有單位。`);
+    updateSquadBar(true);
+    return;
+  }
+  const now = performance.now();
+  if (lastGroupCall.slot === slot && now - lastGroupCall.at < 380 && res.center) {
+    renderer.centerOn(res.center.x, res.center.y);
+    onUserView();
+  }
+  lastGroupCall = { slot, at: now };
+  renderer.invalidate();
+  inspector.refresh(true);
+  updateSquadBar(true);
   syncTutorial();
 }
 
@@ -577,6 +695,7 @@ function updateHud(force = false) {
   const signature = entries.map(([key, amount]) => `${key}:${formatAmount(amount)}`).join("|") + `|P${capacity}/${demand}/${satisfaction.toFixed(2)}`;
   buildMenu.refresh(stats.hqInventory, buildMode, world);
   techPanel.refresh(force);
+  updateSquadBar();
   if (!force && signature === resourceSignature) return;
   resourceSignature = signature;
   const strip = $("#resource-strip");
@@ -659,13 +778,27 @@ document.querySelectorAll("[data-pace]").forEach(button => button.addEventListen
     btn.setAttribute("aria-pressed", String(active));
   });
 }));
+document.querySelectorAll("[data-difficulty]").forEach(button => button.addEventListener("click", () => {
+  difficultyMode = button.dataset.difficulty || "normal";
+  document.querySelectorAll("[data-difficulty]").forEach(btn => {
+    const active = btn === button;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+  });
+}));
+$("#seed-random")?.addEventListener("click", () => {
+  const randomSeed = ((Math.random() * 0xffffffff) >>> 0) || 1;
+  seedText = formatSeed(randomSeed);
+  if (seedInput) seedInput.value = seedText;
+});
 $("#home-load-save")?.addEventListener("click", () => saveDialog.open());
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
-  if (button.dataset.mode === "personal") startGame({ epic: epicMode });
-  else if (button.dataset.mode === "multi") startGame({ multiEnemy: true, epic: epicMode });
-  else if (button.dataset.mode === "threeway") startGame({ threeWay: true, epic: epicMode });
-  else if (button.dataset.mode === "endless") startGame({ endless: true, epic: epicMode });
-  else if (button.dataset.mode === "tutorial") startGame({ tutorial: true, epic: false });
+  const chosenSeed = parseSeed(seedInput?.value);
+  if (button.dataset.mode === "personal") startGame({ epic: epicMode, difficulty: difficultyMode, seed: chosenSeed });
+  else if (button.dataset.mode === "multi") startGame({ multiEnemy: true, epic: epicMode, difficulty: difficultyMode, seed: chosenSeed });
+  else if (button.dataset.mode === "threeway") startGame({ threeWay: true, epic: epicMode, difficulty: difficultyMode, seed: chosenSeed });
+  else if (button.dataset.mode === "endless") startGame({ endless: true, epic: epicMode, difficulty: difficultyMode, seed: chosenSeed });
+  else if (button.dataset.mode === "tutorial") startGame({ tutorial: true, epic: false, difficulty: "normal", seed: DEFAULT_SEED });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
 document.querySelectorAll("[data-open-settings]").forEach(button => button.addEventListener("click", () => settingsDialog.open()));
@@ -685,7 +818,7 @@ $("#result-continue").addEventListener("click", () => {
   }
 });
 $("#result-load").addEventListener("click", () => saveDialog.open());
-$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode }));
+$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode, threeWay: threeWayMode, endless: endlessMode, epic: epicMode, difficulty: difficultyMode, seed: world?.seed || parseSeed(seedInput?.value) }));
 // 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;
@@ -716,7 +849,9 @@ enemyRadarButton.addEventListener("click", () => {
   const dx = hq ? target.x - hq.x : 0;
   const dy = hq ? target.y - hq.y : 0;
   const dist = Math.round(Math.hypot(dx, dy));
-  renderer.setRadarPing({ x: target.x, y: target.y, color: target.owner === "rival" ? "#b57edc" : "#e0624a", until: performance.now() + 4200 });
+  const ping = { x: target.x, y: target.y, color: target.owner === "rival" ? "#b57edc" : "#e0624a", until: performance.now() + 4200 };
+  renderer.setRadarPing(ping);
+  minimap.setPing(ping);
   renderer.centerOn(target.x + 0.5, target.y + 0.5);
   onUserView();
   showNotice(`雷達掃描：「${target.label}」位於${directionLabel(dx, dy)}（距離總部約 ${dist} 格 · (${target.x}, ${target.y})，按 H 回總部）`, 4500);
@@ -741,7 +876,7 @@ function setSpeed(value) {
   if (value > 1) tutorialEvent("fast");
   if (value < 1) tutorialEvent("slow");
 }
-function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null; renderer.invalidate(); inspector.refresh(true); }
+function clearSelection() { world.selectedUnitIds = []; world.selectedBuildingId = null; world.selectedNodeId = null; world.selectedTile = null; renderer.invalidate(); inspector.refresh(true); updateSquadBar(); }
 
 const ACTIONS = {
   pause: togglePause,
@@ -778,7 +913,17 @@ window.addEventListener("keydown", event => {
   if (!world || anyDialogOpen()) return;
   if (event.target.matches?.("input, select, textarea")) return;
   const slot = slotFromEvent(event);
-  if (slot && !event.ctrlKey && !event.metaKey) {
+  if (slot && (event.ctrlKey || event.metaKey) && !event.altKey) {
+    event.preventDefault();
+    assignGroupHotkey(slot);
+    return;
+  }
+  if (slot && event.altKey && !event.ctrlKey && !event.metaKey) {
+    event.preventDefault();
+    activateControlGroup(slot);
+    return;
+  }
+  if (slot && !event.ctrlKey && !event.metaKey && !event.altKey) {
     event.preventDefault();
     buildMenu.selectSlot(slot);
     return;

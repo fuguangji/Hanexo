@@ -20,6 +20,8 @@ export const HOTKEYS = [
   { id: "zoomOut", group: "地圖", label: "縮小", keys: ["-", "_"], show: "−" },
   { id: "pan", group: "地圖", label: "移動鏡頭", show: "WASD／方向鍵", display: true },
   { id: "selectAll", group: "選取", label: "全選單位", codes: ["KeyA"], ctrl: true, show: "Ctrl+A" },
+  { id: "groupSet", group: "選取", label: "將選取單位設為第 1～9 編隊", show: "Ctrl+1–9", display: true },
+  { id: "groupCall", group: "選取", label: "選取編隊（連按兩次跳轉鏡頭）", show: "Alt+1–9", display: true },
   { id: "cancel", group: "選取", label: "取消（建造／移動模式）", codes: ["Escape"], show: "Esc" },
 
   { id: "categoryPrev", group: "建造", label: "上一個分類", codes: ["KeyQ"], show: "Q" },

@@ -16,6 +16,7 @@ export function serializeWorld(world) {
     version: SAVE_VERSION,
     savedAt: Date.now(),
     seed: world.seed,
+    difficulty: world.difficulty || "normal",
     multiEnemy: Boolean(world.multiEnemy),
     threeWay: Boolean(world.threeWay),
     endless: Boolean(world.endless),
@@ -28,6 +29,7 @@ export function serializeWorld(world) {
     winner: world.winner,
     capturedCells: world.capturedCells,
     selectedUnitIds: world.selectedUnitIds || [],
+    controlGroups: world.controlGroups || {},
     selectedBuildingId: world.selectedBuildingId || null,
     selectedNodeId: world.selectedNodeId || null,
     selectedTile: world.selectedTile || null,
@@ -63,6 +65,7 @@ export function deserializeWorld(raw) {
   }
   const world = {
     seed: (data.seed >>> 0) || 1,
+    difficulty: ["normal", "hard", "brutal"].includes(data.difficulty) ? data.difficulty : "normal",
     multiEnemy: Boolean(data.multiEnemy),
     threeWay: Boolean(data.threeWay),
     endless: Boolean(data.endless),
@@ -74,6 +77,7 @@ export function deserializeWorld(raw) {
     _cellRows: new Map(),
     elapsedSeconds: Number(data.elapsedSeconds) || 0,
     selectedUnitIds: data.selectedUnitIds || [],
+    controlGroups: data.controlGroups && typeof data.controlGroups === "object" ? data.controlGroups : {},
     selectedBuildingId: data.selectedBuildingId || null,
     selectedNodeId: data.selectedNodeId || null,
     selectedTile: data.selectedTile || null,
