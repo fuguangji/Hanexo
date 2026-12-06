@@ -84,6 +84,7 @@
 | 空白 | 暫停／繼續 |
 | Z／X／C | 1×／2×／4× 速度 |
 | M | 移動模式 |
+| K | 攻擊移動模式 |
 | F | 顯示整張地圖 |
 | H | 回到總部 |
 | +／− | 縮放 |
@@ -94,7 +95,9 @@
 | 1–9 | 選擇分類內第 N 項建築 |
 | R | 總部訓練步兵 |
 | T | 科技樹與政策 |
+| P | 存檔／讀檔視窗 |
 | G | 畫質設定 |
+| U | 切換音效靜音 |
 | ? | 快捷鍵說明 |
 
 ## 新增介面圖示
@@ -112,4 +115,5 @@ node --test
 - `tests/buildings.test.js`：建築與配方一致性
 - `tests/tech.test.js`：科技與政策
 - `tests/combat.test.js`：戰鬥與敵方 AI
-- `tests/simulation.test.js`、`tests/graphics.test.js`、`tests/account.test.js`
+- `tests/milestones.test.js`：M4～M7 自動物流、空戰與視野、建築升級、存檔還原整合測試
+- `tests/simulation.test.js`、`tests/graphics.test.js`、`tests/account.test.js`、`tests/tutorial.test.js`

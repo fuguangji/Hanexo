@@ -1,4 +1,5 @@
 import { BUILDING_DEFINITIONS, RESOURCE_NODE_DEFINITIONS } from "../simulation/economy.js";
+import { computeVisibleSet, isCellExplored } from "../simulation/vision.js";
 import { PALETTE, drawStructure, drawResourceNode } from "./sprites.js";
 
 const TILE_SIZE = 28;
@@ -144,14 +145,21 @@ export function createRenderer(canvas) {
     if (tile >= 12) drawGrid(minX, minY, maxX, maxY, tile);
 
     const visible = (x, y) => x >= minX - 1 && x <= maxX && y >= minY - 1 && y <= maxY;
+    const fogEnabled = Boolean(world.explored && world.explored.size);
+    const liveVisible = fogEnabled ? computeVisibleSet(world, "player") : null;
+    const cellExplored = (x, y) => !fogEnabled || isCellExplored(world, x, y);
+    const cellLive = (x, y) => !fogEnabled || liveVisible.has(`${Math.floor(x)},${Math.floor(y)}`);
+    const structureSeen = s => s.owner === "player" || cellLive(s.x, s.y) || (cellExplored(s.x, s.y) && Boolean(s.seenByPlayer));
     const geometryOf = (x, y) => ({ cx: camera.x + (x + 0.5) * tile, cy: camera.y + (y + 0.5) * tile, tile });
     const showLabel = quality.details && camera.zoom >= 0.85;
 
     for (const node of world.resourceNodes) {
-      if (visible(node.x, node.y)) drawResourceNode(ctx, node, RESOURCE_NODE_DEFINITIONS[node.type], geometryOf(node.x, node.y), quality, showLabel);
+      if (visible(node.x, node.y) && cellExplored(node.x, node.y)) {
+        drawResourceNode(ctx, node, RESOURCE_NODE_DEFINITIONS[node.type], geometryOf(node.x, node.y), quality, showLabel);
+      }
     }
     for (const structure of world.structures) {
-      if (!visible(structure.x, structure.y)) continue;
+      if (!visible(structure.x, structure.y) || !structureSeen(structure)) continue;
       const definition = BUILDING_DEFINITIONS[structure.type];
       const ownerColor = structure.owner === "player" ? (definition?.color || PALETTE.player)
         : structure.owner === "enemy" ? PALETTE.enemy : PALETTE.neutral;
@@ -160,12 +168,29 @@ export function createRenderer(canvas) {
     drawStationRange(world, tile);
     const selected = new Set(world.selectedUnitIds);
     for (const structure of world.structures) {
-      if (structure.hp < structure.maxHp && visible(structure.x, structure.y)) drawHealthBar(structure.x, structure.y, structure.hp / structure.maxHp, tile, 0.9);
+      if (structure.hp < structure.maxHp && visible(structure.x, structure.y) && structureSeen(structure)) {
+        drawHealthBar(structure.x, structure.y, structure.hp / structure.maxHp, tile, 0.9);
+      }
     }
     for (const unit of world.units) {
-      if (visible(unit.x, unit.y)) drawUnit(unit, tile, selected.has(unit.id));
+      if (visible(unit.x, unit.y) && (unit.owner === "player" || cellLive(unit.x, unit.y))) {
+        drawUnit(unit, tile, selected.has(unit.id));
+      }
     }
-    for (const effect of world.effects || []) drawEffect(effect, tile);
+    if (quality.paths) drawLogisticsPaths(world, tile);
+    drawTransferCarriers(world, tile, cellLive);
+    if (fogEnabled) drawFog(world, minX, minY, maxX, maxY, tile, liveVisible);
+    for (const craft of world.aircraft || []) {
+      if (visible(craft.x, craft.y) && (craft.owner === "player" || cellLive(craft.x, craft.y))) {
+        drawAircraft(world, craft, tile);
+      }
+    }
+    for (const effect of world.effects || []) {
+      const seen = !fogEnabled || (effect.kind === "burst"
+        ? cellLive(effect.x, effect.y)
+        : (cellLive(effect.x1, effect.y1) || cellLive(effect.x2, effect.y2)));
+      if (seen) drawEffect(effect, tile);
+    }
     if (hoverCell && !buildPreview && tile >= 12) drawCellOutline(hoverCell.x, hoverCell.y, tile, "rgba(255, 240, 196, .35)");
     if (buildPreview) drawBuildPreview(tile);
     if (selectionRect) {
@@ -240,17 +265,84 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.moveTo(cx, cy);
       for (const point of unit.path) ctx.lineTo(camera.x + (point.x + 0.5) * tile, camera.y + (point.y + 0.5) * tile);
-      ctx.strokeStyle = "rgba(238, 160, 100, .5)";
+      ctx.strokeStyle = unit.attackMove ? "rgba(224, 98, 74, .65)" : "rgba(238, 160, 100, .5)";
       ctx.lineWidth = Math.max(1, tile * 0.07);
       ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.arc(cx, cy, tile * (selected ? 0.34 : 0.27), 0, Math.PI * 2);
-    ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
-    ctx.fill();
-    ctx.lineWidth = selected ? 3 : 1.5;
-    ctx.strokeStyle = selected ? "#ffffff" : "#3a2a12";
-    ctx.stroke();
+    const baseFill = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
+    const kind = unit.kind || "infantry";
+    const scale = selected ? 1.15 : 1;
+    ctx.fillStyle = baseFill;
+    ctx.strokeStyle = selected ? "#ffffff" : "#221a0c";
+    ctx.lineWidth = selected ? 2.5 : 1.5;
+
+    if (kind === "vanguard") {
+      const s = tile * 0.31 * scale;
+      ctx.fillRect(cx - s, cy - s * 0.78, s * 2, s * 1.56);
+      ctx.strokeRect(cx - s, cy - s * 0.78, s * 2, s * 1.56);
+      ctx.fillStyle = "#2b3431";
+      ctx.fillRect(cx - s * 0.45, cy - s * 0.35, s * 0.9, s * 0.7);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx + s * 0.15, cy - s * 0.12, s * 0.9, s * 0.24);
+    } else if (kind === "artillery") {
+      const r = tile * 0.32 * scale;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - r); ctx.lineTo(cx + r, cy); ctx.lineTo(cx, cy + r); ctx.lineTo(cx - r, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#f5ecd8";
+      ctx.lineWidth = Math.max(2, tile * 0.09);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + r * 0.9, cy - r * 0.5);
+      ctx.stroke();
+    } else if (kind === "signalScout") {
+      const r = tile * 0.28 * scale;
+      ctx.beginPath();
+      ctx.moveTo(cx + r, cy); ctx.lineTo(cx - r * 0.8, cy - r * 0.72);
+      ctx.lineTo(cx - r * 0.35, cy); ctx.lineTo(cx - r * 0.8, cy + r * 0.72);
+      ctx.closePath();
+      ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#5ed8d0";
+      ctx.fill();
+      ctx.stroke();
+    } else if (kind === "engineerBot") {
+      const s = tile * 0.27 * scale;
+      ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#7fd87a";
+      ctx.beginPath(); ctx.arc(cx, cy, s, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#162018";
+      ctx.fillRect(cx - s * 0.55, cy - s * 0.16, s * 1.1, s * 0.32);
+      ctx.fillRect(cx - s * 0.16, cy - s * 0.55, s * 0.32, s * 1.1);
+    } else if (kind === "combatRobot") {
+      const s = tile * 0.34 * scale;
+      ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : "#7fb6f0";
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - s); ctx.lineTo(cx + s * 0.9, cy - s * 0.3); ctx.lineTo(cx + s * 0.65, cy + s * 0.85);
+      ctx.lineTo(cx - s * 0.65, cy + s * 0.85); ctx.lineTo(cx - s * 0.9, cy - s * 0.3);
+      ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#ffe98a";
+      ctx.fillRect(cx - s * 0.38, cy - s * 0.22, s * 0.76, s * 0.24);
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy, tile * (selected ? 0.34 : 0.27), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    if (unit.scout) {
+      ctx.strokeStyle = unit.scout.phase === "returning" ? "#8fe3a0" : "#5ed8d0";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, tile * 0.45, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (selected && unit.targetId) {
+      ctx.strokeStyle = "rgba(224, 98, 74, .75)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, tile * 0.44, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (unit.hp < unit.maxHp) drawHealthBar(unit.x, unit.y + 0.15, unit.hp / unit.maxHp, tile, 0.7);
   }
 
@@ -265,10 +357,122 @@ export function createRenderer(canvas) {
     ctx.fillRect(x, y, w * Math.max(0, ratio), Math.max(3, tile * 0.09));
   }
 
-  const EFFECT_COLORS = { unit: "#ffe9a8", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a" };
+  const EFFECT_COLORS = { unit: "#ffe9a8", artillery: "#ff9d42", repair: "#6fcf7f", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a", aaTower: "#ff6b4a", jet: "#a8c8e8", bomber: "#f0b050", highAltFighter: "#d0e8ff" };
+  function drawLogisticsPaths(world, tile) {
+    for (const route of world.autoRoutes || []) {
+      if (route.owner !== "player") continue;
+      if (world.selectedBuildingId && route.fromId !== world.selectedBuildingId && route.toId !== world.selectedBuildingId) continue;
+      const from = world.structures.find(s => s.id === route.fromId);
+      const to = world.structures.find(s => s.id === route.toId);
+      if (!from || !to) continue;
+      ctx.save();
+      ctx.setLineDash([tile * 0.25, tile * 0.2]);
+      ctx.strokeStyle = route.paused
+        ? "rgba(162, 170, 164, .45)"
+        : route.air ? "rgba(168, 200, 232, .72)" : "rgba(111, 207, 127, .65)";
+      ctx.lineWidth = Math.max(1.5, tile * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(camera.x + (from.x + 0.5) * tile, camera.y + (from.y + 0.5) * tile);
+      ctx.lineTo(camera.x + (to.x + 0.5) * tile, camera.y + (to.y + 0.5) * tile);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function drawTransferCarriers(world, tile, cellLive) {
+    for (const order of world.transferOrders || []) {
+      if (order.state !== "moving") continue;
+      const from = world.structures.find(s => s.id === order.fromId);
+      const to = world.structures.find(s => s.id === order.toId);
+      if (!from || !to) continue;
+      const t = Math.max(0, Math.min(1, 1 - order.remaining / Math.max(0.1, order.duration || 1)));
+      const gx = from.x + (to.x - from.x) * t;
+      const gy = from.y + (to.y - from.y) * t;
+      if (from.owner !== "player" && !cellLive(gx, gy)) continue;
+      const px = camera.x + (gx + 0.5) * tile;
+      const py = camera.y + (gy + 0.5) * tile;
+      const r = Math.max(3, tile * (order.air ? 0.22 : 0.16));
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x));
+      ctx.beginPath();
+      if (order.air) {
+        ctx.moveTo(r, 0); ctx.lineTo(-r * 0.7, -r * 0.7); ctx.lineTo(-r * 0.3, 0); ctx.lineTo(-r * 0.7, r * 0.7);
+      } else {
+        ctx.rect(-r * 0.85, -r * 0.55, r * 1.7, r * 1.1);
+      }
+      ctx.closePath();
+      ctx.fillStyle = order.air ? "#9fd8ff" : "#8fe3a0";
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = "#0e1210";
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  function drawAircraft(world, craft, tile) {
+    const cx = camera.x + (craft.x + 0.5) * tile;
+    const cy = camera.y + (craft.y + 0.5) * tile;
+    const r = Math.max(4, tile * 0.36);
+    if (quality.shadows) {
+      ctx.fillStyle = "rgba(0, 0, 0, .35)";
+      ctx.beginPath();
+      ctx.ellipse(cx + tile * 0.14, cy + tile * 0.22, r * 0.8, r * 0.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const home = craft.returning ? world.structures.find(s => s.id === craft.homeId) : null;
+    const goalX = home ? home.x : craft.targetX;
+    const goalY = home ? home.y : craft.targetY;
+    const angle = Math.atan2(goalY - craft.y, goalX - craft.x);
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (Math.hypot(goalX - craft.x, goalY - craft.y) > 0.2) ctx.rotate(angle);
+    ctx.beginPath();
+    ctx.moveTo(r, 0);
+    ctx.lineTo(-r * 0.7, -r * 0.65);
+    ctx.lineTo(-r * 0.35, 0);
+    ctx.lineTo(-r * 0.7, r * 0.65);
+    ctx.closePath();
+    ctx.fillStyle = craft.uninterceptable ? "#f6e58d" : craft.owner === "enemy" ? PALETTE.enemy : "#a8d8ff";
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "#101614";
+    ctx.stroke();
+    ctx.restore();
+    if (craft.hp < craft.maxHp) drawHealthBar(craft.x, craft.y - 0.15, craft.hp / craft.maxHp, tile, 0.8);
+  }
+  function drawFog(world, minX, minY, maxX, maxY, tile, liveVisible) {
+    for (let y = minY; y < maxY; y++) {
+      for (let x = minX; x < maxX; x++) {
+        if (!isCellExplored(world, x, y)) {
+          ctx.fillStyle = "rgba(8, 12, 11, 0.86)";
+          ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile + 0.5, tile + 0.5);
+        } else if (!liveVisible.has(`${x},${y}`)) {
+          ctx.fillStyle = "rgba(8, 12, 11, 0.42)";
+          ctx.fillRect(camera.x + x * tile, camera.y + y * tile, tile + 0.5, tile + 0.5);
+        }
+      }
+    }
+  }
   function drawEffect(effect, tile) {
+    if (effect.kind === "burst") {
+      const progress = 1 - Math.max(0, effect.ttl) / Math.max(0.01, effect.maxTtl || 0.28);
+      const px = camera.x + (effect.x + 0.5) * tile;
+      const py = camera.y + (effect.y + 0.5) * tile;
+      const radius = tile * (effect.radius || 0.8) * (0.35 + progress * 0.85);
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - progress);
+      ctx.strokeStyle = effect.color || "#ffd066";
+      ctx.lineWidth = Math.max(1.5, tile * 0.1 * (1 - progress * 0.5));
+      ctx.beginPath();
+      ctx.arc(px, py, radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     ctx.strokeStyle = EFFECT_COLORS[effect.kind] || "#ffffff";
-    ctx.lineWidth = effect.kind === "flamethrower" ? Math.max(2, tile * 0.18) : Math.max(1, tile * 0.07);
+    ctx.lineWidth = effect.kind === "flamethrower" || effect.kind === "artillery"
+      ? Math.max(2, tile * 0.16)
+      : Math.max(1, tile * 0.07);
     ctx.globalAlpha = Math.min(1, effect.ttl / 0.12);
     ctx.beginPath();
     ctx.moveTo(camera.x + (effect.x1 + 0.5) * tile, camera.y + (effect.y1 + 0.5) * tile);
@@ -326,6 +530,15 @@ export function createRenderer(canvas) {
     },
     setBuildPreview(preview) { buildPreview = preview; invalidate(); },
     getZoom: () => camera.zoom,
-    getPixelRatio: () => pixelRatio
+    getPixelRatio: () => pixelRatio,
+    getViewCellBounds: () => {
+      const tile = tileSize();
+      return {
+        minX: Math.floor(-camera.x / tile),
+        maxX: Math.ceil((cssWidth - camera.x) / tile),
+        minY: Math.floor(-camera.y / tile),
+        maxY: Math.ceil((cssHeight - camera.y) / tile)
+      };
+    }
   };
 }

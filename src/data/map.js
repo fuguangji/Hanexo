@@ -63,6 +63,12 @@ export const MAP_STRUCTURES = [
   { id: "outpost-2", type: "outpost", owner: "neutral", x: 24, y: 25, label: "南部據點" }
 ];
 
+/** 多敵營模式額外據點：提供北、南兩翼完整敵方指揮體系與長線戰場。 */
+export const MULTI_ENEMY_BASES = [
+  { id: "hq-enemy-north", type: "hq", owner: "enemy", x: 41, y: 5, inventory: START_STOCK, label: "北部敵軍要塞" },
+  { id: "hq-enemy-south", type: "hq", owner: "enemy", x: 41, y: 27, inventory: START_STOCK, label: "南部敵軍前哨" }
+];
+
 /** 我方起始單位。 */
 export const MAP_UNITS = [
   { id: "u-1", name: "偵察小隊", x: 6, y: 15 },

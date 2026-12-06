@@ -2,20 +2,24 @@
  * 懸浮資訊卡：選取單位、建築、礦點或任意地塊時自動出現。
  * 內容分檔：建築 → building-info.js，礦點與地塊 → map-info.js。本檔負責開關、標題與物資調撥。
  */
-import { createTransferOrder, getSelectedEntities, getResourceDefinitions } from "../simulation/world.js";
+import {
+  createAutoRoute, createAutoSupplyFromHQ, createTransferOrder, getSelectedEntities, getSupplyNeeds,
+  getResourceDefinitions, removeAutoRoute, toggleAutoRouteAir, toggleAutoRoutePaused
+} from "../simulation/world.js";
 import { acceptsResource } from "../simulation/tech.js";
 import { RESOURCE_NODE_DEFINITIONS, TERRAIN_DEFINITIONS, terrainAt } from "../data/map.js";
+import { isCellExplored } from "../simulation/vision.js";
 import { renderBuildingInfo } from "./building-info.js";
 import { el } from "./dom.js";
 import { renderNodeInfo, renderTileInfo } from "./map-info.js";
 import { buildingIcon } from "./building-icons.js";
 import { icon } from "./icons.js";
 
-export function createInspector({ root, card, title, transferSection, transferForm, getWorld, notify, onWorldChange = () => {}, onClose = () => {} }) {
+export function createInspector({ root, card, title, transferSection, transferForm, getWorld, notify, onWorldChange = () => {}, onClose = () => {}, onStartTargetSortie = null }) {
   let signature = "";
   const closeButton = card.querySelector("[data-close-card]");
   closeButton?.addEventListener("click", () => onClose());
-  const ctx = { root, notify, onWorldChange, refresh: force => refresh(force), getWorld };
+  const ctx = { root, notify, onWorldChange, onStartTargetSortie, refresh: force => refresh(force), getWorld };
 
   function refresh(force = false) {
     const world = getWorld();
@@ -42,11 +46,13 @@ export function createInspector({ root, card, title, transferSection, transferFo
   }
 
   function signatureOf(world, selected) {
-    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0])]);
+    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0, unit.scout?.phase || null])]);
     if (selected.building) {
       const b = selected.building;
-      return JSON.stringify(["building", b.id, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp), b.training && Math.floor(b.training.progress),
-        b.cd > 0, Math.round(b.load * 100), world.powers[b.owner].satisfaction.toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)])]);
+      return JSON.stringify(["building", b.id, b.level, b.quality, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp),
+        b.training && [b.training.kind, Math.floor(b.training.progress)], b.autoTrain || null,
+        b.cd > 0, Math.round(b.load * 100), world.powers[b.owner].satisfaction.toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)]),
+        (world.autoRoutes || []).filter(r => r.fromId === b.id || r.toId === b.id).map(r => [r.id, r.status, Boolean(r.paused), Boolean(r.air)]), (world.aircraft || []).length]);
     }
     if (selected.node) return JSON.stringify(["node", selected.node.id, Math.floor(selected.node.amount), world.structures.length]);
     return JSON.stringify(["tile", selected.tile.x, selected.tile.y, world.structures.length]);
@@ -68,7 +74,12 @@ export function createInspector({ root, card, title, transferSection, transferFo
       renderNodeInfo(ctx, world, selected.node);
     } else {
       const { x, y } = selected.tile;
-      title.append(icon(TERRAIN_DEFINITIONS[terrainAt(x, y, world.seed)].icon, 20), el("span", "", TERRAIN_DEFINITIONS[terrainAt(x, y)].label));
+      if (world.explored?.size && !isCellExplored(world, x, y)) {
+        title.append(icon("help", 20), el("span", "", "未知區域"));
+      } else {
+        const terrain = TERRAIN_DEFINITIONS[terrainAt(x, y, world.seed)];
+        title.append(icon(terrain.icon, 20), el("span", "", terrain.label));
+      }
       renderTileInfo(ctx, world, x, y);
     }
   }
@@ -85,6 +96,14 @@ export function createInspector({ root, card, title, transferSection, transferFo
     detail.title = "傷害 · 射程 · 間隔";
     detail.append(icon("clock", 16), el("span", "", `${first.damage} · ${first.range} · ${first.cooldown}s`));
     root.append(detail);
+    if (units.some(unit => unit.kind === "engineerBot")) root.append(el("p", "status-line", "自動修復附近受損友方建築與城牆"));
+    const scouts = units.filter(unit => unit.kind === "signalScout");
+    if (scouts.length) {
+      const active = scouts.find(unit => unit.scout);
+      root.append(el("p", "status-line", active
+        ? (active.scout.phase === "returning" ? "偵察完成：正返航總部回報敵情…" : "偵察任務：正前往目標區域掃描…")
+        : "右鍵點擊地圖即可執行「往返偵察並回報敵情」"));
+    }
     if (units.some(unit => unit.stun > 0)) root.append(el("p", "status-line warn", "癱瘓中"));
   }
 
@@ -119,33 +138,123 @@ export function createInspector({ root, card, title, transferSection, transferFo
     const submit = el("button", "icon-button small", "");
     submit.type = "button";
     submit.setAttribute("aria-label", "建立調撥");
-    submit.title = "建立調撥";
+    submit.title = "建立單次調撥";
     submit.append(icon("send", 18));
+
+    const autoBtn = el("button", "icon-button small", "");
+    autoBtn.type = "button";
+    autoBtn.setAttribute("aria-label", "建立自動路線");
+    autoBtn.title = "建立自動物流路線（定期補貨）";
+    autoBtn.append(icon("route", 18));
 
     const fill = () => {
       const destination = destinations.find(item => item.id === to.value);
       const available = Object.entries(source.inventory).filter(([, value]) => value >= 1).map(([resource]) => resource);
-      const usable = available.filter(resource => destination && acceptsResource(world, destination.type, resource));
+      const acceptableAll = Object.keys(resources).filter(resource => destination && acceptsResource(world, destination.type, resource));
+      const usable = available.filter(resource => acceptableAll.includes(resource));
+      const routeOptions = usable.length ? usable : acceptableAll.slice(0, 12);
       what.replaceChildren();
-      for (const resource of usable) {
-        const option = el("option", "", `${resources[resource]?.label || resource}（${Math.floor(source.inventory[resource])}）`);
+      for (const resource of routeOptions) {
+        const have = Math.floor(source.inventory[resource] || 0);
+        const option = el("option", "", `${resources[resource]?.label || resource}（${have}）`);
         option.value = resource;
         what.append(option);
       }
       submit.disabled = !usable.length;
-      submit.title = usable.length ? "建立調撥" : "此建築不接收來源的任何資源";
-      amount.value = usable.length ? String(Math.min(10, Math.floor(source.inventory[what.value] || 1))) : "1";
+      submit.title = usable.length ? "建立單次調撥" : "來源目前無可調撥庫存（仍可設自動路線）";
+      autoBtn.disabled = !what.options.length;
+      amount.value = usable.length ? String(Math.min(10, Math.floor(source.inventory[what.value] || 1))) : "10";
     };
     to.addEventListener("change", fill);
-    what.addEventListener("change", () => { amount.value = String(Math.min(10, Math.floor(source.inventory[what.value] || 1))); });
+    what.addEventListener("change", () => {
+      const have = Math.floor(source.inventory[what.value] || 0);
+      amount.value = have >= 1 ? String(Math.min(10, have)) : "10";
+    });
     submit.addEventListener("click", () => {
       const result = createTransferOrder(getWorld(), source.id, to.value, what.value, amount.value);
       if (!result.ok) notify(result.reason);
       onWorldChange();
       refresh(true);
     });
-    transferForm.append(icon("transfer", 16), to, what, amount, submit);
+    autoBtn.addEventListener("click", () => {
+      const w = getWorld();
+      const dest = w.structures.find(item => item.id === to.value);
+      const isAir = source.type === "airfield" || dest?.type === "airfield";
+      const result = createAutoRoute(w, source.id, to.value, what.value, { batchSize: amount.value, air: isAir });
+      if (!result.ok) notify(result.reason);
+      else notify(`已建立自動路線：${source.label} → ${dest?.label || ""}`);
+      onWorldChange();
+      refresh(true);
+    });
+    const actions = el("div", "transfer-actions");
+    actions.append(amount, submit, autoBtn);
+    if (source.type !== "hq" && getSupplyNeeds(world, source).length > 0) {
+      const autoSupplyBtn = el("button", "icon-button small", "");
+      autoSupplyBtn.type = "button";
+      autoSupplyBtn.setAttribute("aria-label", "一鍵向總部自動補貨");
+      autoSupplyBtn.title = "一鍵向總部建立自動補給路線（原料／燃料／彈藥）";
+      autoSupplyBtn.append(icon("supply", 17));
+      autoSupplyBtn.addEventListener("click", () => {
+        const res = createAutoSupplyFromHQ(getWorld(), source.id);
+        notify(res.ok ? `已為 ${source.label} 建立 ${res.count} 條總部自動補給線！` : res.reason);
+        onWorldChange();
+        refresh(true);
+      });
+      actions.classList.add("has-supply");
+      actions.append(autoSupplyBtn);
+    }
+    transferForm.append(icon("transfer", 16), to, what, actions);
     fill();
+
+    const activeRoutes = (world.autoRoutes || []).filter(r => r.fromId === source.id || r.toId === source.id);
+    if (activeRoutes.length) {
+      const list = el("div", "route-list");
+      for (const route of activeRoutes) {
+        const fromB = world.structures.find(s => s.id === route.fromId);
+        const toB = world.structures.find(s => s.id === route.toId);
+        const item = el("div", `route-item${route.paused ? " paused" : ""}`);
+        const tag = `${fromB?.label || "?"} → ${toB?.label || "?"} · ${resources[route.resource]?.label || route.resource} ×${route.batchSize}${route.air ? " (空運)" : ""} · ${route.status}`;
+        item.append(el("span", "route-text", tag));
+
+        const routeBtns = el("div", "route-actions");
+        const pauseBtn = el("button", "tiny-button", "");
+        pauseBtn.type = "button";
+        pauseBtn.title = route.paused ? "恢復自動路線" : "暫停自動路線";
+        pauseBtn.setAttribute("aria-label", pauseBtn.title);
+        pauseBtn.append(icon(route.paused ? "play" : "pause", 13));
+        pauseBtn.addEventListener("click", () => {
+          toggleAutoRoutePaused(getWorld(), route.id);
+          onWorldChange();
+          refresh(true);
+        });
+
+        const airBtn = el("button", "tiny-button", "");
+        airBtn.type = "button";
+        airBtn.title = route.air ? "改為地面運輸" : "切換空中運輸";
+        airBtn.setAttribute("aria-label", airBtn.title);
+        airBtn.append(icon(route.air ? "route" : "aviation", 13));
+        airBtn.addEventListener("click", () => {
+          const res = toggleAutoRouteAir(getWorld(), route.id);
+          if (!res.ok) notify(res.reason);
+          onWorldChange();
+          refresh(true);
+        });
+
+        const del = el("button", "tiny-button danger", "×");
+        del.type = "button";
+        del.title = "移除自動路線";
+        del.setAttribute("aria-label", "移除自動路線");
+        del.addEventListener("click", () => {
+          removeAutoRoute(getWorld(), route.id);
+          onWorldChange();
+          refresh(true);
+        });
+        routeBtns.append(pauseBtn, airBtn, del);
+        item.append(routeBtns);
+        list.append(item);
+      }
+      transferForm.append(list);
+    }
   }
 
   return { refresh };

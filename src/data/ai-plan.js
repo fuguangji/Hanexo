@@ -20,11 +20,15 @@ export const PLAN = [
   { type: "razorWire", at: [36, 16] },
   { type: "flamethrower", at: [37, 16] },
   { type: "gunTurret", at: [38, 11] },
-  { type: "crossbow", at: [38, 21] }
+  { type: "crossbow", at: [38, 21] },
+  { type: "samFactory", at: [46, 14] },
+  { type: "aaTower", at: [39, 15] },
+  { type: "jetFactory", at: [45, 20] },
+  { type: "airfield", at: [43, 18] }
 ];
 export const EXTRA = [
   { type: "gunTurret", at: [38, 16] }, { type: "crossbow", at: [37, 13] }, { type: "flamethrower", at: [37, 19] },
-  { type: "razorWire", at: [35, 14] }, { type: "razorWire", at: [35, 18] }
+  { type: "aaTower", at: [41, 16] }, { type: "razorWire", at: [35, 14] }, { type: "razorWire", at: [35, 18] }
 ];
 export const EXTRA_INTERVAL = 70;
 

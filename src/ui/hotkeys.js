@@ -13,6 +13,7 @@ export const HOTKEYS = [
   { id: "speedUp", group: "時間", label: "加速一檔", keys: ["]"], show: "]" },
 
   { id: "move", group: "地圖", label: "移動模式", codes: ["KeyM"], show: "M" },
+  { id: "attackMove", group: "地圖", label: "攻擊移動模式", codes: ["KeyK"], show: "K" },
   { id: "fit", group: "地圖", label: "顯示整張地圖", codes: ["KeyF"], show: "F" },
   { id: "home", group: "地圖", label: "回到總部", codes: ["KeyH"], show: "H" },
   { id: "zoomIn", group: "地圖", label: "放大", keys: ["+", "="], show: "+" },
@@ -27,8 +28,10 @@ export const HOTKEYS = [
   { id: "train", group: "建造", label: "總部訓練步兵", codes: ["KeyR"], show: "R" },
 
   { id: "tech", group: "面板", label: "科技樹與政策", codes: ["KeyT"], show: "T" },
+  { id: "save", group: "面板", label: "存檔／讀檔", codes: ["KeyP"], show: "P" },
   { id: "panel", group: "面板", label: "開關建造面板", codes: ["KeyB"], show: "B" },
   { id: "settings", group: "面板", label: "畫質設定", codes: ["KeyG"], show: "G" },
+  { id: "mute", group: "面板", label: "切換音效靜音", codes: ["KeyU"], show: "U" },
   { id: "help", group: "面板", label: "快捷鍵說明", keys: ["?", "/"], codes: ["F1"], show: "?" }
 ];
 

@@ -20,6 +20,8 @@
         <span class="led-tag"><i class="led on" aria-hidden="true"></i>本機模擬</span>
         <button type="button" class="icon-button labeled" data-open-settings aria-haspopup="dialog" aria-label="畫質設定" title="畫質設定（G）"><span data-icon="settings"></span><span class="btn-label">設定</span></button>
         <button type="button" class="icon-button labeled" id="tech-open" aria-haspopup="dialog" aria-label="科技樹與政策" title="科技樹與政策（T）"><span data-icon="tech"></span><span class="btn-label">科技</span></button>
+        <button type="button" class="icon-button labeled" id="save-open" aria-haspopup="dialog" aria-label="存檔／讀檔" title="存檔／讀檔（P）"><span data-icon="save"></span><span class="btn-label">存檔</span></button>
+        <button type="button" class="icon-button labeled" id="sfx-toggle" aria-pressed="false" aria-label="音效開關" title="切換音效靜音（U）"><span data-icon="sound"></span><span class="btn-label">音效</span></button>
         <button type="button" class="icon-button labeled" id="help-open" aria-haspopup="dialog" aria-label="快捷鍵說明" title="快捷鍵說明（?）"><span data-icon="help"></span><span class="btn-label">說明</span></button>
         <button id="account-button" class="icon-button account-button" type="button" aria-label="確認帳號中" title="前往共用帳號中心" disabled><span data-icon="user"></span></button>
       </div>
@@ -30,7 +32,8 @@
         <h1>HANEXO</h1>
         <p class="hero-copy">鋼鐵、燃料、產線與補給。從一座前進基地，建立完整的工業戰區。</p>
         <div class="mode-grid">
-          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・對戰敵方 AI</small></button>
+          <button type="button" class="mode-card is-on" data-mode="personal"><span class="led on" aria-hidden="true"></span><strong>個人模式</strong><small>本機模擬・單敵營戰局</small></button>
+          <button type="button" class="mode-card is-on" data-mode="multi"><span class="led on" aria-hidden="true"></span><strong>多敵營模式</strong><small>三座敵軍要塞聯防・完整後期體驗</small></button>
           <button type="button" class="mode-card is-on" data-mode="tutorial"><span class="led on" aria-hidden="true"></span><strong>教學模式</strong><small>一步步學會建造、發電與戰鬥</small></button>
           <button type="button" class="mode-card is-off" data-mode="private"><span class="led" aria-hidden="true"></span><strong>私人聯機</strong><small>房主模擬・尚未開放</small></button>
           <button type="button" class="mode-card is-off" data-mode="server"><span class="led" aria-hidden="true"></span><strong>公服模式</strong><small>官方世界・尚未開放</small></button>
@@ -84,6 +87,7 @@
             <canvas id="game-canvas" aria-label="HANEXO 無限延伸戰場網格" tabindex="0"></canvas>
             <div class="map-tools" role="group" aria-label="地圖工具">
               <button id="move-mode" type="button" class="map-tool labeled" aria-pressed="false" aria-label="移動模式" title="移動模式（M）"><span data-icon="move"></span><span class="btn-label">移動</span></button>
+              <button id="attack-move-mode" type="button" class="map-tool labeled" aria-pressed="false" aria-label="攻擊移動" title="攻擊移動（K）"><span data-icon="attackMove"></span><span class="btn-label">攻移</span></button>
               <button id="zoom-in" type="button" class="map-tool" aria-label="放大" title="放大（+）"><span data-icon="zoomIn"></span></button>
               <button id="zoom-out" type="button" class="map-tool" aria-label="縮小" title="縮小（−）"><span data-icon="zoomOut"></span></button>
               <button id="view-fit" type="button" class="map-tool" aria-label="顯示整張地圖" title="顯示整張地圖（F）"><span data-icon="fit"></span></button>
@@ -91,6 +95,15 @@
             </div>
             <div class="map-readout"><span id="speed-value" title="模擬速度">1×</span><span id="zoom-value" title="地圖縮放">100%</span><span id="fps-readout" hidden>0 FPS</span></div>
             <div id="pause-badge" class="pause-badge" role="status" hidden><span class="led" aria-hidden="true"></span>已暫停</div>
+            <button type="button" id="attack-alert" class="attack-alert" hidden><span data-icon="defense"></span><span id="attack-alert-text">基地遭受敵襲！點擊查看</span></button>
+            <section id="result-banner" class="result-banner plate" role="status" aria-live="polite" hidden>
+              <strong id="result-title">戰役結束</strong>
+              <div class="result-actions">
+                <button type="button" id="result-continue" class="small-button">繼續建設（無盡）</button>
+                <button type="button" id="result-load" class="small-button">讀取存檔</button>
+                <button type="button" id="result-restart" class="small-button primary">重新開始</button>
+              </div>
+            </section>
             <section id="tutorial-card" class="tutorial-card plate" aria-label="教學" aria-live="polite" hidden></section>
             <section id="info-card" class="info-card plate" hidden aria-live="polite">
               <header class="info-head"><span class="info-title" id="info-title"></span><button type="button" class="icon-button small" data-close-card aria-label="關閉" title="關閉（Esc）"><span data-icon="close"></span></button></header>
@@ -111,6 +124,7 @@
       </nav>
       <div id="more-menu" class="more-menu plate" role="menu" hidden>
         <button type="button" role="menuitem" data-proxy="#view-fit"><span data-icon="fit"></span>顯示整張地圖</button>
+        <button type="button" role="menuitem" data-proxy="#save-open"><span data-icon="save"></span>存檔／讀檔</button>
         <button type="button" role="menuitem" data-proxy="#help-open"><span data-icon="help"></span>操作說明</button>
         <button type="button" role="menuitem" data-proxy="[data-open-settings]"><span data-icon="settings"></span>畫質設定</button>
         <button type="button" role="menuitem" data-proxy="#back-home"><span data-icon="back"></span>回主選單</button>
@@ -175,6 +189,33 @@
       <button type="button" class="icon-button" data-close-dialog aria-label="關閉"><span data-icon="close"></span></button>
     </header>
     <div class="dialog-body" id="help-body"></div>
+  </dialog>
+  <dialog id="save-dialog" class="settings-dialog plate" aria-labelledby="save-title">
+    <header class="dialog-head">
+      <h2 id="save-title">戰局存檔／讀檔</h2>
+      <button type="button" class="icon-button" data-close-dialog aria-label="關閉"><span data-icon="close"></span></button>
+    </header>
+    <div class="dialog-body">
+      <div class="setting-block">
+        <p class="setting-title">新增或覆寫本機存檔</p>
+        <div class="save-create-row">
+          <input id="save-slot-name" class="field-control" type="text" placeholder="存檔名稱（選填）" aria-label="存檔名稱" />
+          <button id="save-new-slot" type="button" class="small-button primary">儲存戰局</button>
+        </div>
+      </div>
+      <div class="setting-block">
+        <p class="setting-title">已儲存的本機戰局</p>
+        <div id="save-slots" class="tech-root"></div>
+      </div>
+      <div class="setting-block">
+        <p class="setting-title">JSON 匯出／匯入</p>
+        <textarea id="save-json-input" class="field-control save-json-area" rows="3" placeholder="匯出後的 JSON 或貼上要還原的存檔 JSON"></textarea>
+        <div class="save-json-actions">
+          <button id="save-export-json" type="button" class="small-button">匯出目前戰局</button>
+          <button id="save-import-json" type="button" class="small-button">從 JSON 載入</button>
+        </div>
+      </div>
+    </div>
   </dialog>
   <script type="module" src="./src/main.js"></script>
 </body>

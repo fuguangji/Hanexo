@@ -71,6 +71,11 @@ const RAW_DEFINITIONS = {
   researchLab: factory("核能研究室", "研", "#8fe3a0", { stone: 100, iron: 40, copper: 40, steel: 60 }, ["research"], { power: 6, look: "lab", capacity: 800 }),
 
   // 軍火
+  barracks: {
+    label: "兵工廠", glyph: "兵", color: "#d68c45", cost: { wood: 50, stone: 40, iron: 20 },
+    capacity: 300, size: 1, look: "barracks", category: "munitions", hp: 220, barracks: true,
+    note: "以 1.5 倍速獨立訓練地面單位，可建多座並支援自動連續生產。"
+  },
   arrowFactory: factory("製箭工廠", "箭", "#d3b57c", { wood: 70, stone: 50, iron: 15 }, ["arrow", "armorPiercingArrow", "steelArrow"], { category: "munitions" }),
   ammoFactory: factory("彈藥工廠", "彈", "#e3c17b", { wood: 70, stone: 60, iron: 25, copper: 10 }, ["bullet", "steelBullet"], { category: "munitions" }),
   samFactory: factory("防空導彈工廠", "導", "#e0836a", { stone: 60, iron: 30, copper: 30, steel: 40 }, ["missile"], { category: "munitions", power: 6 }),
@@ -98,6 +103,11 @@ const RAW_DEFINITIONS = {
     // 接觸型：不射擊，鄰格的敵方單位每隔 interval 秒受傷並減速；有冷凍劑時額外定身。
     contact: { damage: 3, interval: 0.5, slow: 1.5, freeze: 1, coolantCost: 0.05 }
   }),
+  wall: {
+    label: "防禦城牆", glyph: "牆", color: "#8c9690", cost: { wood: 10, stone: 20 },
+    capacity: 20, size: 1, look: "wall", category: "defense", hp: 380, armor: 3,
+    note: "高耐久、高護甲防禦掩體，阻擋敵軍推進，可搭配工程機器人自動維護。"
+  },
   empGun: station("EMP機", "磁", "#c0a0e8", { copper: 30, steel: 20, battery: 10 }, ["copper", "battery"], {
     range: 7, look: "emp", note: "消耗銅與電池。",
     weapons: { cooldown: 2, unitsOnly: true, ammo: [{ resource: "battery", damage: 6, cost: 1, stun: 3 }, { resource: "copper", damage: 3, cost: 1, stun: 1.5 }] }
@@ -112,8 +122,8 @@ const RAW_DEFINITIONS = {
       { resource: "steelArrow", damage: 16, cost: 1, pierce: 1 }, { resource: "armorPiercingArrow", damage: 14, cost: 1, pierce: 3 }, { resource: "arrow", damage: 9, cost: 1 }
     ] }
   }),
-  aaTower: station("防空塔", "防", "#e0836a", { stone: 40, copper: 20, steel: 30 }, ["missile"], { range: 9, look: "aa", note: "消耗防空導彈。" }),
-  airfield: station("機場", "機", "#a8c8e8", { stone: 100, iron: 40, copper: 20, steel: 60 }, ["jet", "bomber", "highAltFighter", "recon"], { range: 12, look: "airfield", aircraft: true, capacity: 200, note: "停放各類飛機。" })
+  aaTower: station("防空塔", "防", "#e0836a", { stone: 40, copper: 20, steel: 30 }, ["missile"], { range: 9, look: "aa", note: "消耗防空導彈攔截敵方空中單位。" }),
+  airfield: station("機場", "機", "#a8c8e8", { stone: 100, iron: 40, copper: 20, steel: 60 }, ["jet", "bomber", "highAltFighter", "recon", "shuttle"], { range: 12, look: "airfield", aircraft: true, capacity: 200, note: "停放各類飛機並補給油料或彈藥以執行出擊。" })
 };
 
 // 每棟建築的耐久（hp）與護甲（armor）預設值；個別建築可在定義內覆寫。

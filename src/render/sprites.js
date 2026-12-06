@@ -35,6 +35,12 @@ const DETAIL = {
     rect(ctx, PALETTE.hazard, left + s * 0.72, top - s * 0.12, s * 0.13, s * 0.4);
     rect(ctx, PALETTE.ink, left + s * 0.75, top - s * 0.16, s * 0.2, s * 0.08);
   },
+  barracks(ctx, { cx, left, top, s }) {
+    rect(ctx, "#2b3236", left + s * 0.1, top + s * 0.22, s * 0.8, s * 0.58);
+    rect(ctx, PALETTE.signal, left + s * 0.1, top + s * 0.16, s * 0.8, s * 0.1);
+    rect(ctx, "#14191b", left + s * 0.18, top + s * 0.44, s * 0.26, s * 0.36);
+    rect(ctx, "#14191b", cx + s * 0.06, top + s * 0.44, s * 0.26, s * 0.36);
+  },
   warehouse(ctx, { left, top, s }) {
     rect(ctx, "#343e42", left + s * 0.1, top + s * 0.2, s * 0.8, s * 0.58);
     for (let i = 1; i <= 3; i++) line(ctx, 1, "#aeb6b4", [[left + s * (0.1 + i * 0.2), top + s * 0.22], [left + s * (0.1 + i * 0.2), top + s * 0.75]]);
@@ -106,6 +112,12 @@ const DETAIL = {
   },
   wire(ctx, { left, top, s, tile }) {
     line(ctx, Math.max(1.5, tile * 0.06), "#d7dcd4", [[left + s * 0.08, top + s * 0.7], [left + s * 0.28, top + s * 0.25], [left + s * 0.48, top + s * 0.7], [left + s * 0.68, top + s * 0.25], [left + s * 0.92, top + s * 0.7]]);
+  },
+  wall(ctx, { left, top, s, tile }) {
+    rect(ctx, "#5b6461", left + s * 0.08, top + s * 0.14, s * 0.84, s * 0.72);
+    rect(ctx, "#323937", left + s * 0.16, top + s * 0.26, s * 0.68, s * 0.48);
+    rect(ctx, PALETTE.hazard, left + s * 0.14, top + s * 0.16, s * 0.72, s * 0.08);
+    line(ctx, Math.max(1.5, tile * 0.05), "#151a1c", [[left + s * 0.5, top + s * 0.26], [left + s * 0.5, top + s * 0.74]]);
   },
   emp(ctx, { cx, cy, s, tile }) {
     ctx.strokeStyle = "#d0b8f0"; ctx.lineWidth = Math.max(1.5, tile * 0.05);

@@ -1,5 +1,5 @@
 import { findPath } from "./pathfinding.js";
-import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, hash2, terrainAt } from "../data/map.js";
+import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, MULTI_ENEMY_BASES, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
 import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
@@ -9,15 +9,19 @@ import {
 } from "./economy.js";
 import {
   ENERGY_UNIT, acceptsResource, buildingLabel, buildingLockReason, createTechState, extractionExtras,
-  generatorSpec, isBuildingUnlocked, powerFactor, productionProfile
+  generatorSpec, isBuildingUnlocked, policyActive, powerFactor, productionProfile
 } from "./tech.js";
+import { isCellExplored, updateVision } from "./vision.js";
 
 const MOVE_INTERVAL = 0.18;
 const EXTRACT_RATE = 1.5;
+export const MAX_BUILDING_LEVEL = 5;
 
-export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
+export function createWorld({ enemyAI = false, multiEnemy = false, seed = DEFAULT_SEED } = {}) {
+  const baseStructs = multiEnemy ? [...MAP_STRUCTURES, ...MULTI_ENEMY_BASES] : MAP_STRUCTURES;
   const world = {
     seed: seed >>> 0,
+    multiEnemy: Boolean(multiEnemy),
     chunks: new Map(),
     _cellRows: new Map(),
     elapsedSeconds: 0,
@@ -29,9 +33,19 @@ export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
     nextEntityId: 1,
     cells: null,
     units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y)),
-    structures: MAP_STRUCTURES.map(item => makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null)),
+    aircraft: [],
+    structures: baseStructs.map(item => {
+      const b = makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null);
+      if (item.owner === "enemy" && item.type === "hq") {
+        b.hp = multiEnemy ? 1400 : 1200;
+        b.maxHp = b.hp;
+      }
+      return b;
+    }),
     resourceNodes: [],
     transferOrders: [],
+    autoRoutes: [],
+    explored: new Set(),
     power: { capacity: 0, demand: 0, satisfaction: 1 },
     powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
     tech: createTechState(),
@@ -48,6 +62,14 @@ export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
   }
   // 起始區域（總部、據點、我方單位附近）預先生成，確保開局就有礦點可見。
   for (let cy = -1; cy <= 2; cy++) for (let cx = -1; cx <= 8; cx++) getChunk(world, cx, cy);
+  updateVision(world);
+  return world;
+}
+
+/** 供存檔還原使用：重建 world.cells Proxy 與 enemyView。 */
+export function attachWorldHelpers(world) {
+  world.cells = createCellView(world);
+  world.enemyView = { tech: { unlocked: [], policies: [] }, get structures() { return world.structures; } };
   return world;
 }
 
@@ -155,6 +177,13 @@ export function selectAt(world, x, y, additive = false) {
     }
     return { type: "unit", entity: unit };
   }
+  if (world.explored?.size && !isCellExplored(world, x, y)) {
+    world.selectedUnitIds = additive ? world.selectedUnitIds : [];
+    world.selectedBuildingId = null;
+    world.selectedNodeId = null;
+    world.selectedTile = { x, y };
+    return { type: "tile", entity: { x, y } };
+  }
   const building = world.structures.find(item => item.x === x && item.y === y && item.owner !== "neutral");
   if (building) {
     world.selectedUnitIds = [];
@@ -191,12 +220,71 @@ export function selectUnitsInRect(world, bounds, additive = false) {
   return selected.length;
 }
 
-export function issueMove(world, unitIds, x, y) {
+export function selectSameKindInBounds(world, kind, bounds) {
+  const selected = world.units.filter(unit => unit.owner === "player" && (unit.kind || "infantry") === (kind || "infantry") &&
+    unit.x >= bounds.minX && unit.x <= bounds.maxX && unit.y >= bounds.minY && unit.y <= bounds.maxY
+  ).map(unit => unit.id);
+  if (!selected.length) return 0;
+  world.selectedBuildingId = null;
+  world.selectedNodeId = null;
+  world.selectedTile = null;
+  world.selectedUnitIds = selected;
+  return selected.length;
+}
+
+function approachSpot(world, unit, foe) {
+  let best = null;
+  let bestDist = Infinity;
+  const reach = Math.max(1, Math.floor(unit.range || 2));
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (Math.hypot(dx, dy) > (unit.range || 2)) continue;
+      const x = foe.x + dx;
+      const y = foe.y + dy;
+      if (!isWalkable(world, x, y, unit.id)) continue;
+      const d = Math.hypot(x - unit.x, y - unit.y);
+      if (d < bestDist) { best = { x, y }; bestDist = d; }
+    }
+  }
+  return best;
+}
+
+export function issueMove(world, unitIds, x, y, options = {}) {
   const units = world.units.filter(unit => unitIds.includes(unit.id));
-  if (!units.length || !inside(world, x, y) || !isWalkable(world, x, y, null)) return false;
+  if (!units.length || !inside(world, x, y)) return false;
+  const { attackMove = false, targetId = null } = options;
+  const targetEntity = targetId ? ([...world.units, ...world.structures].find(e => e.id === targetId && e.hp > 0) || null) : null;
+  if (!targetEntity && !isWalkable(world, x, y, null)) return false;
+
   let assigned = 0;
   const claimed = new Set();
   for (const unit of units) {
+    unit.scout = null;
+    if (targetEntity) {
+      unit.targetId = targetEntity.id;
+      unit.attackMove = false;
+      unit.attackDest = null;
+      if (Math.hypot(targetEntity.x - unit.x, targetEntity.y - unit.y) <= (unit.range || 3) + 1e-9) {
+        unit.path = [];
+        unit.state = "idle";
+        assigned += 1;
+        continue;
+      }
+      const spot = approachSpot(world, unit, targetEntity) || findFormationSlot(world, targetEntity.x, targetEntity.y, unit.id, claimed);
+      if (!spot) continue;
+      const path = findPath(world, unit, spot);
+      if (path.length) {
+        unit.path = path;
+        unit.state = "moving";
+        unit.moveProgress = 0;
+        assigned += 1;
+      }
+      continue;
+    }
+
+    unit.targetId = null;
+    unit.attackMove = Boolean(attackMove);
+    unit.attackDest = attackMove ? { x, y } : null;
     const target = findFormationSlot(world, x, y, unit.id, claimed);
     if (!target) continue;
     const path = findPath(world, unit, target);
@@ -208,6 +296,47 @@ export function issueMove(world, unitIds, x, y) {
     }
   }
   return assigned > 0;
+}
+
+/** 通訊兵專屬往返偵察任務：奔赴目標掃描敵營，再自動跑回總部回報並賺取技術點。 */
+export function startScoutMission(world, unitIds, x, y) {
+  const scouts = world.units.filter(u => unitIds.includes(u.id) && u.kind === "signalScout" && u.hp > 0);
+  if (!scouts.length || !inside(world, x, y)) return false;
+  let started = 0;
+  const claimed = new Set();
+  for (const unit of scouts) {
+    const dest = findFormationSlot(world, x, y, unit.id, claimed);
+    if (!dest) continue;
+    const path = findPath(world, unit, dest);
+    if (!path.length && (unit.x !== dest.x || unit.y !== dest.y)) continue;
+    unit.targetId = null;
+    unit.attackMove = false;
+    unit.attackDest = null;
+    unit.scout = { phase: "toTarget", target: { x: dest.x, y: dest.y }, report: null };
+    unit.path = path;
+    unit.state = path.length ? "moving" : "idle";
+    unit.moveProgress = 0;
+    started += 1;
+  }
+  return started > 0;
+}
+
+export function scanAreaReport(world, cx, cy, radius = 12) {
+  const structures = world.structures.filter(s => s.owner === "enemy" && s.hp > 0 && Math.hypot(s.x - cx, s.y - cy) <= radius);
+  const defenses = structures.filter(s => {
+    const def = BUILDING_DEFINITIONS[s.type];
+    return Boolean(def?.weapons || s.type === "aaTower" || s.type === "wall" || s.type === "razorWire");
+  });
+  const units = world.units.filter(u => u.owner === "enemy" && u.hp > 0 && Math.hypot(u.x - cx, u.y - cy) <= radius);
+  const hqs = structures.filter(s => s.type === "hq");
+  return {
+    x: cx, y: cy,
+    buildings: structures.length,
+    defenses: defenses.length,
+    units: units.length,
+    hqs: hqs.length,
+    hqHpPct: hqs.length ? Math.round((hqs[0].hp / hqs[0].maxHp) * 100) : null
+  };
 }
 
 function findFormationSlot(world, x, y, unitId, claimed) {
@@ -234,7 +363,7 @@ export function setBuildingPlacement(world, type) {
   return Boolean(BUILDING_DEFINITIONS[type] && type !== "hq");
 }
 
-export function checkBuild(world, type, x, y, owner = "player") {
+export function checkBuild(world, type, x, y, owner = "player", hqId = null) {
   const definition = BUILDING_DEFINITIONS[type];
   if (!definition || type === "hq" || !inside(world, x, y)) return { ok: false, reason: "無效的建築類型或位置。" };
   if (owner === "player" && !isBuildingUnlocked(world, type)) return { ok: false, reason: `尚未解鎖：${buildingLockReason(world, type)}。` };
@@ -247,7 +376,9 @@ export function checkBuild(world, type, x, y, owner = "player") {
   if (extractor?.kind === "deposit" && !findNearbyDeposit(world, extractor.deposit, x, y)) {
     return { ok: false, reason: `${definition.label}必須建在${RESOURCE_NODE_DEFINITIONS[extractor.deposit].label}附近（3 格內）。` };
   }
-  const hq = world.structures.find(item => item.id === `hq-${owner}`);
+  const hq = (hqId && world.structures.find(item => item.id === hqId))
+    || world.structures.find(item => item.id === `hq-${owner}`)
+    || world.structures.find(item => item.type === "hq" && item.owner === owner);
   if (!hq) return { ok: false, reason: "找不到總部。" };
   const missing = Object.entries(definition.cost)
     .filter(([resource, amount]) => (hq.inventory[resource] || 0) < amount)
@@ -256,8 +387,8 @@ export function checkBuild(world, type, x, y, owner = "player") {
   return { ok: true, hq, definition };
 }
 
-export function buildAt(world, type, x, y, owner = "player") {
-  const check = checkBuild(world, type, x, y, owner);
+export function buildAt(world, type, x, y, owner = "player", hqId = null) {
+  const check = checkBuild(world, type, x, y, owner, hqId);
   if (!check.ok) return check;
   for (const [resource, amount] of Object.entries(check.definition.cost)) check.hq.inventory[resource] -= amount;
   const id = `building-${world.nextEntityId++}`;
@@ -322,7 +453,63 @@ export function adjustProductionAllocation(world, buildingId, recipeId, delta) {
   job.allocation = Math.max(0, Math.min(100 - others, job.allocation + delta));
   return true;
 }
-export function createTransferOrder(world, fromId, toId, resource, amount) {
+export function getUpgradeCost(building) {
+  if (!building || building.level >= MAX_BUILDING_LEVEL) return null;
+  const raw = BUILDING_DEFINITIONS[building.type]?.cost;
+  const base = raw && Object.keys(raw).length > 0 ? raw : (building.type === "hq" ? { wood: 80, stone: 80, iron: 40 } : { wood: 30, stone: 30 });
+  const scale = building.level;
+  return Object.fromEntries(Object.entries(base).map(([resource, amount]) => [resource, Math.ceil(amount * scale)]));
+}
+
+export function upgradeBuilding(world, buildingId, owner = "player") {
+  const building = world.structures.find(item => item.id === buildingId && item.owner === owner && item.hp > 0);
+  if (!building) return { ok: false, reason: "找不到可升級的我方建築。" };
+  if (building.level >= MAX_BUILDING_LEVEL) return { ok: false, reason: `已達最高等級（Lv ${MAX_BUILDING_LEVEL}）。` };
+  const cost = getUpgradeCost(building);
+  const hq = world.structures.find(item => item.id === `hq-${owner}` && item.hp > 0);
+  if (!hq) return { ok: false, reason: "找不到總部。" };
+  const missing = Object.entries(cost)
+    .filter(([resource, amount]) => (hq.inventory[resource] || 0) + 1e-9 < amount)
+    .map(([resource, amount]) => `${RESOURCE_DEFINITIONS[resource]?.label || resource} ${Math.ceil(amount - (hq.inventory[resource] || 0))}`);
+  if (missing.length) return { ok: false, reason: `總部庫存不足，缺少：${missing.join("、")}。` };
+  for (const [resource, amount] of Object.entries(cost)) hq.inventory[resource] -= amount;
+
+  building.level += 1;
+  building.quality = Number((1 + (building.level - 1) * 0.25).toFixed(2));
+  const baseCap = BUILDING_DEFINITIONS[building.type]?.capacity || 1000;
+  building.capacity = Math.round(baseCap * building.quality);
+  const nextMaxHp = Math.round(buildingMaxHp(building.type) * building.quality);
+  building.hp = Math.min(nextMaxHp, building.hp + Math.max(0, nextMaxHp - building.maxHp));
+  building.maxHp = nextMaxHp;
+  return { ok: true, building };
+}
+
+export function getRepairCost(building) {
+  if (!building || building.hp <= 0 || building.hp >= building.maxHp) return null;
+  const missing = building.maxHp - building.hp;
+  return {
+    wood: Math.max(2, Math.ceil((missing / 40) * 5)),
+    stone: Math.max(2, Math.ceil((missing / 40) * 3))
+  };
+}
+
+export function repairBuilding(world, buildingId, owner = "player") {
+  const building = world.structures.find(item => item.id === buildingId && item.owner === owner && item.hp > 0);
+  if (!building) return { ok: false, reason: "找不到可修復的我方建築。" };
+  const cost = getRepairCost(building);
+  if (!cost) return { ok: false, reason: "建築目前耐久已滿。" };
+  const hq = world.structures.find(item => item.id === `hq-${owner}` && item.hp > 0);
+  if (!hq) return { ok: false, reason: "找不到總部。" };
+  const missing = Object.entries(cost)
+    .filter(([resource, amount]) => (hq.inventory[resource] || 0) + 1e-9 < amount)
+    .map(([resource, amount]) => `${RESOURCE_DEFINITIONS[resource]?.label || resource} ${Math.ceil(amount - (hq.inventory[resource] || 0))}`);
+  if (missing.length) return { ok: false, reason: `總部庫存不足，缺少：${missing.join("、")}。` };
+  for (const [resource, amount] of Object.entries(cost)) hq.inventory[resource] -= amount;
+  building.hp = building.maxHp;
+  return { ok: true, building };
+}
+
+export function createTransferOrder(world, fromId, toId, resource, amount, options = {}) {
   const from = world.structures.find(item => item.id === fromId && (item.owner === "player" || item.owner === "enemy"));
   const to = world.structures.find(item => item.id === toId);
   if (to && from && to.owner !== from.owner) return { ok: false, reason: "只能在同一陣營的建築之間調撥。" };
@@ -336,11 +523,194 @@ export function createTransferOrder(world, fromId, toId, resource, amount) {
   from.inventory[resource] -= quantity;
   to.reservedIncoming += quantity;
   const distance = transferDistance(from, to);
+  const speedScale = Math.max(1, Number(options.speedScale) || 1);
+  const travel = Math.max(0.5, (distance * 0.45) / speedScale);
   world.transferOrders.push({
     id: `transfer-${world.nextEntityId++}`, fromId, toId, resource, amount: quantity,
-    remaining: Math.max(1, distance * 0.45), duration: Math.max(1, distance * 0.45), state: "moving"
+    remaining: travel, duration: travel, air: Boolean(options.air), state: "moving"
   });
   return { ok: true };
+}
+
+export function createAutoRoute(world, fromId, toId, resource, options = {}) {
+  const from = world.structures.find(item => item.id === fromId && (item.owner === "player" || item.owner === "enemy"));
+  const to = world.structures.find(item => item.id === toId && item.hp > 0);
+  if (!from || !to || from === to || from.owner !== to.owner || !RESOURCE_DEFINITIONS[resource]) {
+    return { ok: false, reason: "自動路線來源、目的地或資源無效。" };
+  }
+  if (!acceptsResource(viewOf(world, to), to.type, resource)) {
+    return { ok: false, reason: `${to.label}不接收${RESOURCE_DEFINITIONS[resource].label}。` };
+  }
+  if (!world.autoRoutes) world.autoRoutes = [];
+  if (world.autoRoutes.some(r => r.fromId === fromId && r.toId === toId && r.resource === resource)) {
+    return { ok: false, reason: "已存在相同的自動物流路線。" };
+  }
+  const air = Boolean(options.air);
+  if (air && !world.structures.some(s => s.owner === from.owner && s.type === "airfield" && s.hp > 0)) {
+    return { ok: false, reason: "空運路線需要至少一座我方機場。" };
+  }
+  const route = {
+    id: `route-${world.nextEntityId++}`,
+    owner: from.owner,
+    fromId,
+    toId,
+    resource,
+    batchSize: Math.max(1, Math.floor(Number(options.batchSize) || 10)),
+    minSourceReserve: Math.max(0, Number(options.minSourceReserve) || 0),
+    interval: Math.max(0.5, Number(options.interval) || 2),
+    cooldown: 0,
+    air,
+    status: "運行中"
+  };
+  world.autoRoutes.push(route);
+  return { ok: true, route };
+}
+
+export function enableDefaultAutoRoute(world, buildingId) {
+  const b = world.structures.find(item => item.id === buildingId && item.hp > 0);
+  if (!b || b.owner !== "player") return { ok: false };
+  const hq = getHQ(world);
+  if (!hq || hq.id === b.id || !b.output) return { ok: false };
+  return createAutoRoute(world, b.id, hq.id, b.output, { batchSize: 10 });
+}
+
+export function getSupplyNeeds(world, building) {
+  if (!building || building.owner !== "player" || building.type === "hq") return [];
+  const def = BUILDING_DEFINITIONS[building.type];
+  if (!def) return [];
+  const needs = new Set();
+  if (def.generator) {
+    const spec = generatorSpec(world, building.type, def.generator);
+    if (spec.fuel) needs.add(spec.fuel);
+    if (spec.coolant > 0) needs.add("coolant");
+  }
+  if (def.extractor?.inputs) {
+    for (const r of Object.keys(def.extractor.inputs)) needs.add(r);
+  }
+  if (building.jobs?.length) {
+    for (const job of building.jobs) {
+      const rec = RECIPES[job.recipeId];
+      if (rec) for (const r of Object.keys(rec.inputs)) needs.add(r);
+    }
+  } else if (def.recipes?.length) {
+    const first = RECIPES[def.recipes[0]];
+    if (first) for (const r of Object.keys(first.inputs)) needs.add(r);
+  }
+  if (def.station?.ammo?.length) {
+    for (const r of def.station.ammo) {
+      if (!def.station.aircraft) needs.add(r);
+    }
+  }
+  return [...needs].filter(r => acceptsResource(world, building.type, r));
+}
+
+export function createAutoSupplyFromHQ(world, buildingId) {
+  const b = world.structures.find(item => item.id === buildingId && item.owner === "player" && item.hp > 0);
+  const hq = getHQ(world);
+  if (!b || !hq || b === hq) return { ok: false, count: 0, reason: "找不到可補給的建築。" };
+  const needs = getSupplyNeeds(world, b);
+  if (!needs.length) return { ok: false, count: 0, reason: `${b.label}目前沒有可自動補給的物料項目。` };
+  let added = 0;
+  for (const resource of needs) {
+    const exists = (world.autoRoutes || []).some(r => r.fromId === hq.id && r.toId === b.id && r.resource === resource);
+    if (!exists && createAutoRoute(world, hq.id, b.id, resource, { batchSize: 10 }).ok) added += 1;
+  }
+  if (!added) return { ok: false, count: 0, reason: "所需物資皆已建立自動補給路線。" };
+  return { ok: true, count: added };
+}
+
+export function removeAutoRoute(world, routeId) {
+  if (!world.autoRoutes) return false;
+  const before = world.autoRoutes.length;
+  world.autoRoutes = world.autoRoutes.filter(r => r.id !== routeId);
+  return world.autoRoutes.length !== before;
+}
+
+export function toggleAutoRoutePaused(world, routeId) {
+  const route = world.autoRoutes?.find(r => r.id === routeId);
+  if (!route) return { ok: false, reason: "找不到自動路線。" };
+  route.paused = !route.paused;
+  route.status = route.paused ? "已暫停" : "運行中";
+  return { ok: true, route };
+}
+
+export function toggleAutoRouteAir(world, routeId) {
+  const route = world.autoRoutes?.find(r => r.id === routeId);
+  if (!route) return { ok: false, reason: "找不到自動路線。" };
+  const nextAir = !route.air;
+  if (nextAir && !world.structures.some(s => s.owner === route.owner && s.type === "airfield" && s.hp > 0)) {
+    return { ok: false, reason: "切換為空運需要至少一座我方機場。" };
+  }
+  route.air = nextAir;
+  return { ok: true, route };
+}
+
+function advanceAutoRoutes(world, dt) {
+  if (!world.autoRoutes || !world.autoRoutes.length) return;
+  const surviving = [];
+  for (const route of world.autoRoutes) {
+    const from = world.structures.find(item => item.id === route.fromId && item.hp > 0);
+    const to = world.structures.find(item => item.id === route.toId && item.hp > 0);
+    if (!from || !to || from.owner !== to.owner) continue;
+    surviving.push(route);
+
+    if (route.paused) {
+      route.status = "已暫停";
+      continue;
+    }
+
+    if (!acceptsResource(viewOf(world, to), to.type, route.resource)) {
+      route.status = "目標已停收";
+      continue;
+    }
+    route.cooldown = Math.max(0, route.cooldown - dt);
+    if (route.cooldown > 0) continue;
+
+    const inFlight = world.transferOrders.some(
+      order => order.fromId === route.fromId && order.toId === route.toId && order.resource === route.resource && order.state === "moving"
+    );
+    if (inFlight) continue;
+
+    const available = Math.floor((from.inventory[route.resource] || 0) - route.minSourceReserve);
+    if (available < 1) {
+      route.status = "待補料";
+      continue;
+    }
+    const freeSpace = Math.floor(to.capacity - inventoryUsed(to.inventory) - (to.reservedIncoming || 0));
+    if (freeSpace < 1) {
+      route.status = "目標已滿";
+      continue;
+    }
+
+    let fuelSource = null;
+    let fuelKind = null;
+    if (route.air) {
+      const airfield = world.structures.find(s => s.owner === from.owner && s.type === "airfield" && s.hp > 0);
+      if (!airfield) {
+        route.status = "缺少機場";
+        continue;
+      }
+      fuelKind = from.owner === "player" && policyActive(world, "electricAircraft") ? "battery" : "oil";
+      fuelSource = [airfield, from].find(s => (s.inventory[fuelKind] || 0) >= 1) || null;
+      if (!fuelSource) {
+        route.status = `缺少運輸燃料（${RESOURCE_DEFINITIONS[fuelKind].label}）`;
+        continue;
+      }
+    }
+
+    const sendAmount = Math.min(route.batchSize, available, freeSpace);
+    if (sendAmount < 1) continue;
+    const res = createTransferOrder(world, from.id, to.id, route.resource, sendAmount, {
+      speedScale: route.air ? 3 : 1,
+      air: route.air
+    });
+    if (res.ok) {
+      if (fuelSource && fuelKind) fuelSource.inventory[fuelKind] -= 1;
+      route.cooldown = route.interval;
+      route.status = "運行中";
+    }
+  }
+  world.autoRoutes = surviving;
 }
 
 export function advanceWorld(world, dt) {
@@ -354,18 +724,112 @@ export function advanceWorld(world, dt) {
   advanceExtraction(world, dt);
   advanceProduction(world, dt);
   advanceStations(world);
+  advanceAutoRoutes(world, dt);
   advanceTransfers(world, dt);
-  updateCaptures(world);
+  updateCaptures(world, dt);
+  updateVision(world);
+}
+
+function enemyInUnitRange(world, unit) {
+  const foeOwner = unit.owner === "player" ? "enemy" : "player";
+  const range = (unit.range || 3) + 1e-9;
+  for (const u of world.units) {
+    if (u.owner === foeOwner && u.hp > 0 && Math.hypot(u.x - unit.x, u.y - unit.y) <= range) return u;
+  }
+  for (const s of world.structures) {
+    if (s.owner === foeOwner && s.hp > 0 && Math.hypot(s.x - unit.x, s.y - unit.y) <= range) return s;
+  }
+  return null;
 }
 
 function advanceUnits(world, dt) {
   for (const unit of world.units) {
+    if (unit.stun > 0) continue;
+    // 通訊兵往返偵察流程
+    if (unit.scout) {
+      if (unit.scout.phase === "toTarget") {
+        const distToTarget = Math.hypot(unit.x - unit.scout.target.x, unit.y - unit.scout.target.y);
+        if (!unit.path.length && distToTarget > 3.5 && !unit.scout.retried) {
+          unit.scout.retried = true;
+          const retrySpot = findFormationSlot(world, unit.scout.target.x, unit.scout.target.y, unit.id, new Set());
+          if (retrySpot) unit.path = findPath(world, unit, retrySpot);
+        }
+        if (distToTarget <= 2.5 || !unit.path.length) {
+          unit.scout.report = scanAreaReport(world, unit.x, unit.y);
+          unit.scout.phase = "returning";
+          const home = world.structures.find(s => s.id === "hq-player" && s.hp > 0)
+            || world.structures.find(s => s.owner === unit.owner && s.hp > 0);
+          if (home) {
+            const spot = findFormationSlot(world, home.x, home.y, unit.id, new Set());
+            unit.path = spot ? findPath(world, unit, spot) : [];
+          }
+        }
+      } else if (unit.scout.phase === "returning") {
+        const home = world.structures.find(s => s.id === "hq-player" && s.hp > 0)
+          || world.structures.find(s => s.owner === unit.owner && s.hp > 0);
+        if (!home || Math.hypot(unit.x - home.x, unit.y - home.y) <= 2.6 || !unit.path.length) {
+          const hq = world.structures.find(s => s.id === "hq-player" && s.hp > 0);
+          if (hq) hq.inventory.techPoints = (hq.inventory.techPoints || 0) + 3;
+          if (!world.combatEvents) world.combatEvents = [];
+          world.combatEvents.push({ kind: "scoutReport", report: unit.scout.report });
+          unit.scout = null;
+          unit.path = [];
+          unit.state = "idle";
+          continue;
+        }
+      }
+    }
+    // 工程機器人自動巡邏前往附近受損友方建築維修
+    if (unit.repairRate > 0 && !unit.path.length && !unit.targetId && !unit.attackMove) {
+      const adjacentDamaged = world.structures.some(s => s.owner === unit.owner && s.hp > 0 && s.hp < s.maxHp && Math.hypot(s.x - unit.x, s.y - unit.y) <= 2.8);
+      if (!adjacentDamaged) {
+        const damaged = world.structures
+          .filter(s => s.owner === unit.owner && s.hp > 0 && s.hp < s.maxHp && Math.hypot(s.x - unit.x, s.y - unit.y) <= 14)
+          .sort((a, b) => Math.hypot(a.x - unit.x, a.y - unit.y) - Math.hypot(b.x - unit.x, b.y - unit.y))[0];
+        if (damaged) {
+          const spot = approachSpot(world, unit, damaged) || findFormationSlot(world, damaged.x, damaged.y, unit.id, new Set());
+          if (spot) {
+            const p = findPath(world, unit, spot);
+            if (p.length) { unit.path = p; unit.state = "moving"; }
+          }
+        }
+      }
+    }
+    if (unit.targetId) {
+      const tgt = [...world.units, ...world.structures].find(e => e.id === unit.targetId && e.hp > 0);
+      if (!tgt) {
+        unit.targetId = null;
+      } else {
+        const d = Math.hypot(tgt.x - unit.x, tgt.y - unit.y);
+        if (d <= (unit.range || 3) + 1e-9) {
+          unit.path = [];
+          unit.state = "idle";
+          continue;
+        }
+        if (!unit.path.length) {
+          const spot = approachSpot(world, unit, tgt);
+          if (spot) unit.path = findPath(world, unit, spot);
+        }
+      }
+    }
+    if (unit.attackMove && enemyInUnitRange(world, unit)) {
+      unit.state = "idle";
+      continue;
+    }
+    if (!unit.path.length && unit.attackMove && unit.attackDest) {
+      if (Math.hypot(unit.attackDest.x - unit.x, unit.attackDest.y - unit.y) <= 1.5) {
+        unit.attackMove = false;
+        unit.attackDest = null;
+      } else {
+        const spot = findFormationSlot(world, unit.attackDest.x, unit.attackDest.y, unit.id, new Set());
+        if (spot) unit.path = findPath(world, unit, spot);
+      }
+    }
     if (!unit.path.length) {
       unit.state = "idle";
       continue;
     }
-    if (unit.stun > 0) continue;
-    unit.moveProgress += unit.slow > 0 ? dt * 0.5 : dt;
+    unit.moveProgress += (unit.slow > 0 ? dt * 0.5 : dt) * (unit.speedScale || 1);
     while (unit.moveProgress >= MOVE_INTERVAL && unit.path.length) {
       unit.moveProgress -= MOVE_INTERVAL;
       const next = unit.path[0];
@@ -385,7 +849,13 @@ function advanceUnits(world, dt) {
       unit.y = next.y;
       unit.path.shift();
     }
-    if (!unit.path.length) unit.state = "idle";
+    if (!unit.path.length) {
+      unit.state = "idle";
+      if (unit.attackMove && unit.attackDest && Math.hypot(unit.attackDest.x - unit.x, unit.attackDest.y - unit.y) <= 1.5) {
+        unit.attackMove = false;
+        unit.attackDest = null;
+      }
+    }
   }
 }
 
@@ -403,7 +873,12 @@ const viewOf = (world, building) => (building.owner === "player" ? world : world
 // ---------- 電網：每個陣營各一張全域電網 ----------
 // 發電廠燃燒自身庫存的燃料；耗電建築依「供電 / 需求」比例運轉。
 function powerDemand(world, building, definition) {
-  if (!definition?.power || !OWNERS.includes(building.owner)) return 0;
+  if (!OWNERS.includes(building.owner)) return 0;
+  if (building.type === "razorWire") {
+    const factor = powerFactor(viewOf(world, building), building.type);
+    return factor > 0 ? factor : 0;
+  }
+  if (!definition?.power) return 0;
   const extractor = definition.extractor;
   if (extractor) {
     if (extractor.kind === "deposit" && !resolveNode(world, building, extractor.deposit)) return 0;
@@ -438,10 +913,14 @@ function advanceOwnerPower(world, dt, owner) {
         building.load = 0;
         building.blockedReason = "缺少冷凍劑";
       } else {
-        capacity += spec.output;
-        running.push({ building, spec, need, coolantNeed });
+        const qualityBoost = building.quality || 1;
+        capacity += spec.output * qualityBoost;
+        running.push({ building, spec: { ...spec, output: spec.output * qualityBoost }, need, coolantNeed });
         building.blockedReason = null;
       }
+    }
+    if (owner === "player" && building.type === "flamethrower" && building.surgeTimer > 0 && policyActive(world, "amateurPlant")) {
+      capacity += BUILDING_DEFINITIONS.thermalPlant.generator.output * 0.2;
     }
     demand += powerDemand(world, building, definition);
   }
@@ -477,7 +956,7 @@ function advanceExtraction(world, dt) {
     } else if (powered <= 1e-9) reason = "電力不足";
 
     if (!reason) {
-      building.extractProgress += dt * EXTRACT_RATE * (extractor.outputs[resource] ?? 1) * powered;
+      building.extractProgress += dt * EXTRACT_RATE * (extractor.outputs[resource] ?? 1) * (building.quality || 1) * powered;
       while (building.extractProgress >= 1) {
         const unitInputs = extractor.inputs || {};
         if (!canFit(building, { [resource]: 1 - Object.values(unitInputs).reduce((a, b) => a + b, 0) }) || !hasInputs(building.inventory, unitInputs)) {
@@ -575,19 +1054,37 @@ function advanceTransfers(world, dt) {
   }
 }
 
-function updateCaptures(world) {
+function updateCaptures(world, dt = 0) {
+  const playerHq = world.structures.find(item => item.id === "hq-player" && item.hp > 0);
   for (const structure of world.structures) {
-    if (structure.type !== "outpost" || structure.owner === "player") continue;
-    if (world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - structure.x) + Math.abs(unit.y - structure.y) <= 1)) {
-      structure.owner = "player";
-      setCellOwner(world, structure.x, structure.y, "player");
+    if (structure.type !== "outpost") continue;
+    if (structure.owner !== "player") {
+      if (world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - structure.x) + Math.abs(unit.y - structure.y) <= 1)) {
+        structure.owner = "player";
+        structure.outpostTimer = 0;
+        setCellOwner(world, structure.x, structure.y, "player");
+      }
+    } else if (dt > 0 && playerHq) {
+      // 已佔領前哨每 5 秒穩定支援總部木頭、石頭與偵察技術點
+      structure.outpostTimer = (structure.outpostTimer || 0) + dt;
+      if (structure.outpostTimer >= 5) {
+        structure.outpostTimer -= 5;
+        if (canFit(playerHq, { wood: 3, stone: 2, techPoints: 1 })) {
+          playerHq.inventory.wood = (playerHq.inventory.wood || 0) + 3;
+          playerHq.inventory.stone = (playerHq.inventory.stone || 0) + 2;
+          playerHq.inventory.techPoints = (playerHq.inventory.techPoints || 0) + 1;
+        }
+      }
     }
   }
-  const enemyHQ = world.structures.find(item => item.id === "hq-enemy");
-  if (!world.winner && enemyHQ && enemyHQ.owner === "enemy" && world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - enemyHQ.x) + Math.abs(unit.y - enemyHQ.y) <= 1)) {
-    enemyHQ.owner = "player";
-    setCellOwner(world, enemyHQ.x, enemyHQ.y, "player");
-    world.winner = "player";
+  for (const enemyHQ of world.structures.filter(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0)) {
+    if (!world.winner && world.units.some(unit => unit.owner === "player" && Math.abs(unit.x - enemyHQ.x) + Math.abs(unit.y - enemyHQ.y) <= 1)) {
+      enemyHQ.owner = "player";
+      setCellOwner(world, enemyHQ.x, enemyHQ.y, "player");
+      if (!world.structures.some(item => item.type === "hq" && item.owner === "enemy" && item.hp > 0)) {
+        world.winner = "player";
+      }
+    }
   }
 }
 
@@ -630,13 +1127,14 @@ export function getExtractionInfo(world, building) {
   if (!extractor) return null;
   const satisfaction = definition.power ? world.powers[building.owner].satisfaction : 1;
   const multiplier = extractor.outputs[building.output] ?? 1;
-  const perSecond = building.blockedReason ? 0 : EXTRACT_RATE * multiplier * satisfaction;
+  const quality = building.quality || 1;
+  const perSecond = building.blockedReason ? 0 : EXTRACT_RATE * multiplier * quality * satisfaction;
   return {
     kind: extractor.kind,
     resource: building.output,
     multiplier,
     perMinute: perSecond * 60,
-    nominalPerMinute: EXTRACT_RATE * multiplier * 60,
+    nominalPerMinute: EXTRACT_RATE * multiplier * quality * 60,
     satisfaction,
     node: extractor.kind === "deposit" ? (building.node && building.node.amount > 0 ? building.node : findNearbyDeposit(world, extractor.deposit, building.x, building.y)) : null,
     deposit: extractor.deposit || null,

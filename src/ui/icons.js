@@ -56,7 +56,15 @@ const ICONS = {
   water: "M3 9c2.5-2 4.5 2 7 0s4.5 2 7 0 4.5 2 4 0M3 15c2.5-2 4.5 2 7 0s4.5 2 7 0 4.5 2 4 0",
   tile: "M4 4h16v16H4zM4 12h16M12 4v16",
   node: "M12 3l8 6-8 12L4 9z",
-  power: "M13 3L5 14h6l-1 7 8-11h-6z"
+  power: "M13 3L5 14h6l-1 7 8-11h-6z",
+  save: "M5 3h11l3 3v15H5zM8 3v5h8V3M8 14h8v7H8z",
+  route: "M4 6h7a3 3 0 013 3v6a3 3 0 003 3h3M17 15l3 3-3 3",
+  repair: "M14.7 6.3a1 1 0 000 1.4l1.6 1.6a1 1 0 001.4 0l3.77-3.77a6 6 0 01-7.94 7.94l-6.91 6.91a2.12 2.12 0 01-3-3l6.91-6.91a6 6 0 017.94-7.94l-3.76 3.76z",
+  crosshair: "M12 2v4M12 18v4M2 12h4M18 12h4M12 7a5 5 0 100 10 5 5 0 000-10z",
+  sound: "M11 5L6 9H2v6h4l5 4V5zM15.5 8.5a5 5 0 010 7M19 5a10 10 0 010 14",
+  soundOff: "M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6",
+  attackMove: "M5 19L19 5M14 5h5v5M7 9l8 8M9 17l-2-2",
+  supply: "M12 3v12M8 11l4 4 4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
 };
 
 export function icon(name, size = 20) {

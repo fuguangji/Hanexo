@@ -1,18 +1,21 @@
 import {
-  createWorld, advanceWorld, issueMove, selectAt, selectUnitsInRect, buildAt, checkBuild,
-  getWorldStats, getHQ, getBuildingDefinitions, getResourceDefinitions
+  createWorld, advanceWorld, issueMove, startScoutMission, selectAt, selectUnitsInRect, selectSameKindInBounds,
+  enableDefaultAutoRoute, buildAt, checkBuild, getWorldStats, getHQ, getBuildingDefinitions, getResourceDefinitions
 } from "./simulation/world.js";
+import { createSfxEngine } from "./audio/sfx.js";
+import { isCellExplored, isCellVisible } from "./simulation/vision.js";
 import { createRenderer } from "./render/renderer.js";
 import { createInputController } from "./input/controller.js";
 import { createInspector } from "./ui/inspector.js";
 import { createTechPanel } from "./ui/tech-panel.js";
 import { buildingLockReason, isBuildingUnlocked } from "./simulation/tech.js";
 import { createBuildMenu } from "./ui/build-menu.js";
-import { trainUnit } from "./simulation/combat.js";
+import { trainUnit, launchSortie } from "./simulation/combat.js";
 import { FIXED_STEP_MS, advanceClock, formatSpeed, stepSpeed } from "./simulation/clock.js";
 import { createTutorial, reportTutorialEvent } from "./simulation/tutorial.js";
 import { createTutorialPanel } from "./ui/tutorial-panel.js";
 import { createSettingsDialog } from "./ui/settings-dialog.js";
+import { createSaveDialog } from "./ui/save-dialog.js";
 import { el, formatAmount, formatTime } from "./ui/dom.js";
 import { icon } from "./ui/icons.js";
 import { HOTKEYS, PAN_KEYS, matchHotkey, slotFromEvent } from "./ui/hotkeys.js";
@@ -36,6 +39,9 @@ document.querySelectorAll("[data-icon]").forEach(holder => holder.replaceWith(ic
 const pauseButton = $("#pause-button");
 const clockState = $("#clock-state");
 const moveModeButton = $("#move-mode");
+const attackMoveButton = $("#attack-move-mode");
+const attackAlertButton = $("#attack-alert");
+const sfxToggleButton = $("#sfx-toggle");
 const sidePanel = $("#side-panel");
 const gameLayout = $(".game-layout");
 const moreMenu = $("#more-menu");
@@ -43,6 +49,7 @@ const dockMove = $("#dock-move");
 const PANEL_KEY = "hanexo.panelOpen";
 const techDialog = $("#tech-dialog");
 const helpDialog = $("#help-dialog");
+const saveDialogEl = $("#save-dialog");
 
 // ---------- 狀態 ----------
 let world = null;
@@ -52,9 +59,17 @@ let paused = false;
 let speed = 1;
 let buildMode = null;
 let moveMode = false;
+let attackMoveMode = false;
+let sortieTarget = null;
+let resultDismissed = false;
+let lastTapUnit = null;
+let lastAttackAt = null;
+let alertHideTimer = 0;
 let hover = null;
+const sfx = createSfxEngine();
 let session = 0;
 let tutorialMode = false;
+let multiEnemyMode = false;
 let lastFrame = 0;
 let lastDraw = 0;
 let accumulator = 0;
@@ -113,11 +128,11 @@ accountButton.addEventListener("click", () => window.location.assign(buildAccoun
 window.addEventListener("pagehide", () => account.stop());
 
 // ---------- 通知與訊息 ----------
-function showNotice(text) {
+function showNotice(text, durationMs = 2800) {
   notice.textContent = text;
   notice.classList.add("visible");
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => notice.classList.remove("visible"), 2800);
+  noticeTimer = setTimeout(() => notice.classList.remove("visible"), durationMs);
 }
 
 // ---------- 建造選單 ----------
@@ -132,7 +147,15 @@ const inspector = createInspector({
   transferForm: $("#transfer-form"),
   getWorld: () => world,
   notify: showNotice,
-  onWorldChange: () => updateHud(true),
+  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); },
+  onStartTargetSortie: (baseId, kind, label) => {
+    sortieTarget = { baseId, kind, label };
+    buildMode = null;
+    moveMode = false;
+    updateControls();
+    updateBuildPreview();
+    showNotice(`請點擊地圖選擇「${label}」出擊／偵察目標（Esc 取消）`);
+  },
   onClose: () => clearSelection()
 });
 
@@ -143,11 +166,18 @@ const tutorialPanel = createTutorialPanel({
 });
 const tutorialEvent = event => { if (tutorialMode && reportTutorialEvent(world, event)) tutorialPanel.refresh(); };
 
+const saveDialog = createSaveDialog({
+  dialog: saveDialogEl,
+  getWorld: () => world,
+  onLoadWorld: nextWorld => startGame({ tutorial: Boolean(nextWorld.tutorial), multiEnemy: Boolean(nextWorld.multiEnemy), loadedWorld: nextWorld }),
+  notify: showNotice
+});
+
 const techPanel = createTechPanel({
   root: $("#tech-root"),
   getWorld: () => world,
   notify: showNotice,
-  onWorldChange: () => updateHud(true),
+  onWorldChange: kind => { if (typeof kind === "string") sfx.play(kind); updateHud(true); },
   isOpen: () => techDialog.open
 });
 // 科技樹與快捷鍵說明以對話框呈現，不佔用側欄。
@@ -156,9 +186,10 @@ function openDialog(dialog) {
   if (dialog === techDialog) techPanel.refresh(true);
 }
 $("#tech-open").addEventListener("click", () => openDialog(techDialog));
+$("#save-open").addEventListener("click", () => saveDialog.open());
 $("#help-open").addEventListener("click", () => openDialog(helpDialog));
 document.querySelectorAll("[data-close-dialog]").forEach(button => button.addEventListener("click", () => button.closest("dialog").close()));
-[techDialog, helpDialog].forEach(dialog => dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); }));
+[techDialog, helpDialog, saveDialogEl].forEach(dialog => dialog.addEventListener("click", event => { if (event.target === dialog) dialog.close(); }));
 $("#help-body").append(...helpContent());
 function helpContent() {
   const groups = [...new Set(HOTKEYS.map(item => item.group))];
@@ -173,20 +204,25 @@ function helpContent() {
 }
 
 // ---------- 遊戲流程 ----------
-function startGame({ tutorial = false } = {}) {
+function startGame({ tutorial = false, multiEnemy = false, loadedWorld = null } = {}) {
   session += 1;
   const id = session;
   tutorialMode = tutorial;
-  world = createWorld({ enemyAI: !tutorial });
-  if (tutorial) createTutorial(world);
+  multiEnemyMode = loadedWorld ? Boolean(loadedWorld.multiEnemy) : Boolean(multiEnemy);
+  world = loadedWorld || createWorld({ enemyAI: !tutorial, multiEnemy: multiEnemyMode });
+  if (tutorial && !world.tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
-  paused = false; speed = 1; buildMode = null; moveMode = false; hover = null;
+  paused = false; speed = 1; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null;
+  resultDismissed = Boolean(world.sandboxContinue);
+  lastTapUnit = null; lastAttackAt = null; hover = null;
+  $("#result-banner").hidden = true;
+  attackAlertButton.hidden = true;
   accumulator = hudAccumulator = lastFrame = lastDraw = 0;
   resourceSignature = "";
   input?.dispose();
   input = createInputController({
-    canvas, getRenderer: () => renderer, isMoveMode: () => moveMode,
+    canvas, getRenderer: () => renderer, isMoveMode: () => moveMode || attackMoveMode,
     handlers: {
       onTap: (x, y, additive) => handleTap(x, y, additive),
       onBoxSelect: (rect, additive) => handleBoxSelect(rect, additive),
@@ -224,7 +260,9 @@ function returnHome() {
   session += 1;
   input?.dispose();
   input = null;
-  world = null; renderer = null; buildMode = null; moveMode = false; tutorialMode = false;
+  world = null; renderer = null; buildMode = null; moveMode = false; attackMoveMode = false; sortieTarget = null; resultDismissed = false; lastTapUnit = null; lastAttackAt = null; tutorialMode = false;
+  $("#result-banner").hidden = true;
+  attackAlertButton.hidden = true;
   tutorialPanel.hide();
   gameScreen.hidden = true;
   homeScreen.hidden = false;
@@ -247,11 +285,32 @@ function frame(timestamp, id) {
     const tick = advanceClock(accumulator, delta, speed);
     accumulator = tick.accumulator;
     for (let i = 0; i < tick.steps; i++) advanceWorld(world, FIXED_STEP_MS / 1000);
+    if (world.combatEvents?.length) {
+      for (const ev of world.combatEvents) {
+        if (ev.kind === "shoot" || ev.kind === "heavy" || ev.kind === "explode") sfx.play(ev.kind);
+        else if (ev.kind === "scoutReport" && ev.report) {
+          sfx.play("upgrade");
+          const r = ev.report;
+          const hp = r.hqHpPct !== null ? `、總部耐久 ${r.hqHpPct}%` : "";
+          showNotice(`【偵察回報】座標 (${r.x}, ${r.y})：敵營建築 ${r.buildings} 座（防禦 ${r.defenses}）、敵軍 ${r.units} 支${hp}｜+3 技術點！`, 6500);
+        } else if (ev.kind === "hqDown") {
+          sfx.play("explode");
+          showNotice(`已摧毀「${ev.label}」！剩餘敵方指揮部：${ev.remaining}｜+5 技術點！`, 4800);
+        } else if (ev.kind === "underAttack") {
+          sfx.play("alert");
+          lastAttackAt = { x: ev.x, y: ev.y };
+          attackAlertButton.hidden = false;
+          clearTimeout(alertHideTimer);
+          alertHideTimer = setTimeout(() => { attackAlertButton.hidden = true; }, 6500);
+        }
+      }
+      world.combatEvents.length = 0;
+    }
   }
 
   const frameBudget = quality.fpsCap ? 1000 / quality.fpsCap - 1 : 0;
   const due = timestamp - lastDraw >= frameBudget;
-  const animating = !paused && (world.units.some(unit => unit.path.length) || world.effects.length > 0);
+  const animating = !paused && (world.units.some(unit => unit.path.length) || (world.aircraft?.length > 0) || (world.transferOrders?.length > 0) || world.effects.length > 0);
   const idleDue = timestamp - lastDraw >= IDLE_REDRAW_MS;
   if (due && (renderer.consumeDirty() || animating || idleDue)) {
     if (lastDraw && animating) governor.sample(timestamp - lastDraw, quality.fpsCap);
@@ -274,20 +333,54 @@ function frame(timestamp, id) {
     inspector.refresh();
     if (tutorialMode) tutorialPanel.refresh();
   }
-  if (world.winner && !paused) {
+  if (world.winner && !paused && !resultDismissed) {
     paused = true;
     updateControls();
-    if (world.winner === "player") showNotice("任務完成！");
-    else showNotice("任務失敗");
+  }
+  const resultBanner = $("#result-banner");
+  if (world.winner && !resultDismissed) {
+    resultBanner.hidden = false;
+    resultBanner.dataset.winner = world.winner;
+    $("#result-title").textContent = world.winner === "player" ? "任務勝利！敵方總部已摧毀" : "戰線潰敗！我方總部已摧毀";
+  } else if (!world.winner && !resultBanner.hidden) {
+    resultBanner.hidden = true;
   }
   requestAnimationFrame(next => frame(next, id));
 }
 
 // ---------- 輸入意圖 ----------
+function dispatchSortieAt(clientX, clientY) {
+  if (!sortieTarget) return false;
+  const cell = renderer.screenToCell(clientX, clientY);
+  const res = launchSortie(world, sortieTarget.baseId, sortieTarget.kind, { x: cell.x, y: cell.y });
+  const label = sortieTarget.label;
+  sortieTarget = null;
+  updateControls();
+  if (!res.ok) showNotice(res.reason);
+  else showNotice(`${label} 已升空飛往 (${cell.x}, ${cell.y})！`);
+  renderer.invalidate();
+  updateHud(true);
+  inspector.refresh(true);
+  return true;
+}
+
 function handleTap(clientX, clientY, additive) {
+  if (dispatchSortieAt(clientX, clientY)) return;
   if (buildMode) return placeBuilding(clientX, clientY);
   const cell = renderer.screenToCell(clientX, clientY);
   const selected = selectAt(world, cell.x, cell.y, additive);
+  if (!additive && selected?.type === "unit") {
+    const now = performance.now();
+    if (lastTapUnit && lastTapUnit.id === selected.entity.id && now - lastTapUnit.at < 380) {
+      const n = selectSameKindInBounds(world, selected.entity.kind, renderer.getViewCellBounds());
+      if (n > 1) showNotice(`已全選視窗內 ${n} 支同型單位`);
+      lastTapUnit = null;
+    } else {
+      lastTapUnit = { id: selected.entity.id, at: now };
+    }
+  } else {
+    lastTapUnit = null;
+  }
   renderer.invalidate();
   inspector.refresh(true);
   syncTutorial();
@@ -302,10 +395,33 @@ function handleBoxSelect(rect, additive) {
 
 function handleCommand(clientX, clientY) {
   if (!world || world.winner) return;
+  if (dispatchSortieAt(clientX, clientY)) return;
   if (buildMode) { placeBuilding(clientX, clientY); return; }
   if (!world.selectedUnitIds.length) { showNotice("請先選取單位。"); return; }
   const cell = renderer.screenToCell(clientX, clientY);
-  if (!issueMove(world, world.selectedUnitIds, cell.x, cell.y)) showNotice("無法抵達該位置。");
+  const selectedUnits = world.units.filter(u => world.selectedUnitIds.includes(u.id));
+  if (selectedUnits.length && selectedUnits.every(u => u.kind === "signalScout")) {
+    if (startScoutMission(world, world.selectedUnitIds, cell.x, cell.y)) {
+      sfx.play("click");
+      showNotice(`通訊兵已出發偵察 (${cell.x}, ${cell.y})，掃描完成後將自動返航回報！`);
+    } else showNotice("無法前往該偵察位置。");
+    renderer.invalidate();
+    syncTutorial();
+    return;
+  }
+  const enemyUnit = world.units.find(u => u.owner === "enemy" && u.x === cell.x && u.y === cell.y && isCellVisible(world, u.x, u.y));
+  const enemyBuilding = !enemyUnit && world.structures.find(s => s.owner === "enemy" && s.x === cell.x && s.y === cell.y && (s.seenByPlayer || isCellVisible(world, s.x, s.y)));
+  const foe = enemyUnit || enemyBuilding || null;
+  if (foe) {
+    if (issueMove(world, world.selectedUnitIds, cell.x, cell.y, { targetId: foe.id })) {
+      sfx.play("click");
+      showNotice(`鎖定集火：${foe.name || foe.label}！`);
+    } else showNotice("無法接近該目標。");
+  } else if (!issueMove(world, world.selectedUnitIds, cell.x, cell.y, { attackMove: attackMoveMode })) {
+    showNotice("無法抵達該位置。");
+  } else {
+    sfx.play("click");
+  }
   renderer.invalidate();
   syncTutorial();
 }
@@ -319,8 +435,16 @@ function handleHover(clientX, clientY) {
 
 function placeBuilding(clientX, clientY) {
   const cell = renderer.screenToCell(clientX, clientY);
+  if (world.explored?.size && !isCellExplored(world, cell.x, cell.y)) {
+    showNotice("只能建造在已探索的區域內！");
+    return;
+  }
   const result = buildAt(world, buildMode, cell.x, cell.y);
   if (!result.ok) { showNotice(result.reason); return; }
+  sfx.play("build");
+  if (!world.tutorial && enableDefaultAutoRoute(world, result.building.id).ok) {
+    showNotice(`已建置「${result.building.label}」，並自動建立回送總部補給線！`);
+  }
   setBuildMode(null);
   renderer.invalidate();
   updateHud(true);
@@ -331,7 +455,8 @@ function placeBuilding(clientX, clientY) {
 function updateBuildPreview() {
   if (!renderer) return;
   if (!buildMode || !hover) { renderer.setBuildPreview(null); return; }
-  renderer.setBuildPreview({ x: hover.x, y: hover.y, type: buildMode, valid: checkBuild(world, buildMode, hover.x, hover.y).ok });
+  const explored = !world?.explored?.size || isCellExplored(world, hover.x, hover.y);
+  renderer.setBuildPreview({ x: hover.x, y: hover.y, type: buildMode, valid: explored && checkBuild(world, buildMode, hover.x, hover.y).ok });
 }
 
 function setBuildMode(type) {
@@ -340,9 +465,16 @@ function setBuildMode(type) {
     return;
   }
   buildMode = buildMode === type ? null : type;
-  if (buildMode) { moveMode = false; closePanelOnMobile(); }
+  if (buildMode) { moveMode = false; attackMoveMode = false; sortieTarget = null; closePanelOnMobile(); }
   updateControls();
   updateBuildPreview();
+}
+
+function updateSfxButton() {
+  const muted = sfx.isMuted();
+  sfxToggleButton.querySelector("svg")?.replaceWith(icon(muted ? "soundOff" : "sound", 20));
+  sfxToggleButton.setAttribute("aria-pressed", String(muted));
+  sfxToggleButton.title = muted ? "目前靜音，點擊開啟音效（U）" : "音效開啟，點擊靜音（U）";
 }
 
 // ---------- 介面更新 ----------
@@ -365,10 +497,13 @@ function updateControls() {
   $("#cancel-build").hidden = !buildMode;
   moveModeButton.classList.toggle("active", moveMode);
   moveModeButton.setAttribute("aria-pressed", String(moveMode));
-  dockMove.classList.toggle("active", moveMode);
-  dockMove.setAttribute("aria-pressed", String(moveMode));
+  attackMoveButton.classList.toggle("active", attackMoveMode);
+  attackMoveButton.setAttribute("aria-pressed", String(attackMoveMode));
+  dockMove.classList.toggle("active", moveMode || attackMoveMode);
+  dockMove.setAttribute("aria-pressed", String(moveMode || attackMoveMode));
   canvas.classList.toggle("building-cursor", Boolean(buildMode));
   canvas.classList.toggle("move-cursor", moveMode);
+  canvas.classList.toggle("target-cursor", Boolean(sortieTarget) || attackMoveMode);
 }
 
 function updateZoomReadout() {
@@ -472,6 +607,7 @@ $("#speed-cycle").addEventListener("click", () => setSpeed(speed >= 4 ? 0.5 : st
 // ---------- 事件綁定 ----------
 document.querySelectorAll("[data-mode]").forEach(button => button.addEventListener("click", () => {
   if (button.dataset.mode === "personal") startGame();
+  else if (button.dataset.mode === "multi") startGame({ multiEnemy: true });
   else if (button.dataset.mode === "tutorial") startGame({ tutorial: true });
   else showNotice(button.dataset.mode === "server" ? "官方公服尚未開放。" : "私人聯機尚未開放。");
 }));
@@ -481,12 +617,35 @@ $("#back-home").addEventListener("click", returnHome);
 pauseButton.addEventListener("click", togglePause);
 document.querySelectorAll("[data-speed]").forEach(button => button.addEventListener("click", () => setSpeed(Number(button.dataset.speed))));
 $("#cancel-build").addEventListener("click", () => setBuildMode(null));
+$("#result-continue").addEventListener("click", () => {
+  resultDismissed = true;
+  if (world) world.sandboxContinue = true;
+  $("#result-banner").hidden = true;
+  if (world?.winner === "player") {
+    paused = false;
+    updateControls();
+    showNotice("已進入無盡沙盒建設模式，可繼續研發全部後期科技！", 4000);
+  }
+});
+$("#result-load").addEventListener("click", () => saveDialog.open());
+$("#result-restart").addEventListener("click", () => startGame({ tutorial: tutorialMode, multiEnemy: multiEnemyMode }));
 // 建造模式的提示改由選單下方說明列顯示，這裡只保留畫布游標。
 moveModeButton.addEventListener("click", () => {
   moveMode = !moveMode;
-  if (moveMode) buildMode = null;
+  if (moveMode) { buildMode = null; attackMoveMode = false; sortieTarget = null; }
   updateControls(); updateBuildPreview();
 });
+attackMoveButton.addEventListener("click", () => {
+  attackMoveMode = !attackMoveMode;
+  if (attackMoveMode) { buildMode = null; moveMode = false; sortieTarget = null; }
+  updateControls(); updateBuildPreview();
+});
+attackAlertButton.addEventListener("click", () => {
+  if (renderer && lastAttackAt) { renderer.centerOn(lastAttackAt.x + 0.5, lastAttackAt.y + 0.5); onUserView(); }
+  attackAlertButton.hidden = true;
+});
+sfxToggleButton.addEventListener("click", () => { sfx.toggleMuted(); updateSfxButton(); });
+updateSfxButton();
 $("#zoom-in").addEventListener("click", () => { renderer?.zoomCenter(1.25); onUserView(); });
 $("#zoom-out").addEventListener("click", () => { renderer?.zoomCenter(0.8); onUserView(); });
 $("#view-fit").addEventListener("click", () => { if (renderer) { renderer.fitToView(world); onUserView(); } });
@@ -516,6 +675,7 @@ const ACTIONS = {
   speedDown: () => setSpeed(stepSpeed(speed, -1)),
   speedUp: () => setSpeed(stepSpeed(speed, 1)),
   move: () => moveModeButton.click(),
+  attackMove: () => attackMoveButton.click(),
   fit: () => $("#view-fit").click(),
   home: () => $("#view-hq").click(),
   zoomIn: () => { renderer.zoomCenter(1.15); onUserView(); },
@@ -526,11 +686,13 @@ const ACTIONS = {
     renderer.invalidate(); inspector.refresh(true); syncTutorial();
   },
   panel: togglePanel,
-  cancel: () => { if (!moreMenu.hidden) closeMoreMenu(); else if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
+  cancel: () => { if (!moreMenu.hidden) closeMoreMenu(); else if (sortieTarget) { sortieTarget = null; updateControls(); } else if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else if (attackMoveMode) attackMoveButton.click(); else clearSelection(); },
   categoryPrev: () => buildMenu.cycleCategory(-1),
   categoryNext: () => buildMenu.cycleCategory(1),
   train: () => { const result = trainUnit(world, "player"); if (!result.ok) showNotice(result.reason); updateHud(true); inspector.refresh(true); syncTutorial(); },
   tech: () => openDialog(techDialog),
+  save: () => saveDialog.open(),
+  mute: () => { sfx.toggleMuted(); updateSfxButton(); },
   settings: () => settingsDialog.open(),
   help: () => openDialog(helpDialog)
 };

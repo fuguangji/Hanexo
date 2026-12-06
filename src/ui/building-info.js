@@ -5,10 +5,14 @@
  */
 import {
   addProductionJob, removeProductionJob, adjustProductionAllocation, setBuildingOutput, getBuildingDefinitions,
-  getRecipeDefinitions, getResourceDefinitions, getExtractionInfo
+  getRecipeDefinitions, getResourceDefinitions, getExtractionInfo, getUpgradeCost, upgradeBuilding,
+  getRepairCost, repairBuilding, MAX_BUILDING_LEVEL
 } from "../simulation/world.js";
-import { STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, WIRE, trainUnit, unitCount, weaponsFor } from "../simulation/combat.js";
-import { generatorSpec, powerFactor } from "../simulation/tech.js";
+import {
+  AIRCRAFT_SPECS, STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, UNIT_TYPES, WIRE,
+  isUnitTrainer, launchSortie, setAutoTrain, trainUnit, unitCount, unitLockReason, weaponsFor
+} from "../simulation/combat.js";
+import { generatorSpec, policyActive, powerFactor } from "../simulation/tech.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 import { icon } from "./icons.js";
 
@@ -44,8 +48,9 @@ export function renderBuildingInfo(ctx, world, building) {
     root.append(list);
   }
 
-  renderUpgrade(ctx, building);
-  if (building.type === "hq") renderTraining(ctx, world, building);
+  renderUpgrade(ctx, world, building);
+  if (isUnitTrainer(building)) renderTraining(ctx, world, building);
+  renderSortie(ctx, world, building);
   renderExtraction(ctx, world, building);
   renderBuildingRole(ctx, world, building);
   if (building.recipes.length) renderFactory(ctx, building);
@@ -58,41 +63,142 @@ const stat = (iconName, text, title) => {
   return row;
 };
 
-/** 升級：目前只顯示等級與品質；升級規則尚未實作，按鈕停用。 */
-function renderUpgrade(ctx, building) {
-  const row = el("div", "upgrade-row");
-  row.append(icon("upgrade", 18), el("span", "", `Lv ${building.level}`));
-  const button = el("button", "icon-button small", "");
-  button.type = "button";
-  button.disabled = true;
-  button.setAttribute("aria-label", "升級（尚未開放）");
-  button.title = "升級尚未開放";
-  button.append(icon("upgrade", 18));
-  row.append(button);
-  ctx.root.append(row);
-}
-
-function renderTraining(ctx, world, building) {
+/** 建築等級與品質升級＋受損修復（消耗總部庫存）。 */
+function renderUpgrade(ctx, world, building) {
   const { root, notify, onWorldChange, refresh } = ctx;
-  const row = el("div", "action-row");
-  const count = unitCount(world, "player");
-  if (building.training) {
-    row.append(icon("train", 18), el("span", "", `${Math.floor(building.training.progress)} / ${TRAIN_SECONDS}`));
-  } else {
+  const row = el("div", "upgrade-row");
+  const isMax = building.level >= MAX_BUILDING_LEVEL;
+  row.append(icon("upgrade", 18), el("span", "", isMax ? `Lv ${building.level}（滿級）` : `Lv ${building.level} / ${MAX_BUILDING_LEVEL}`));
+  if (building.owner === "player") {
+    const cost = getUpgradeCost(building);
+    const resources = getResourceDefinitions();
     const button = el("button", "icon-button small", "");
     button.type = "button";
-    button.setAttribute("aria-label", "訓練步兵");
-    button.title = `訓練步兵（${Object.entries(TRAIN_COST).map(([r, n]) => `${getResourceDefinitions()[r].label} ${n}`).join("、")}）`;
-    button.append(icon("train", 18));
+    button.disabled = !cost;
+    const costLabel = cost ? Object.entries(cost).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、") : "";
+    button.setAttribute("aria-label", cost ? `升級至 Lv ${building.level + 1}` : "已達最高等級");
+    button.title = cost ? `升級至 Lv ${building.level + 1}（${costLabel}）` : "已達最高等級";
+    button.append(icon("upgrade", 18));
     button.addEventListener("click", () => {
-      const result = trainUnit(ctx.getWorld(), "player");
+      const result = upgradeBuilding(ctx.getWorld(), building.id);
       if (!result.ok) notify(result.reason);
+      else { notify(`${building.label} 已升級至 Lv ${result.building.level}！`); onWorldChange("upgrade"); refresh(true); return; }
       onWorldChange();
       refresh(true);
     });
     row.append(button);
+
+    const repairCost = getRepairCost(building);
+    if (repairCost) {
+      const repairBtn = el("button", "icon-button small", "");
+      repairBtn.type = "button";
+      const repairLabel = Object.entries(repairCost).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、");
+      repairBtn.setAttribute("aria-label", "修復建築");
+      repairBtn.title = `修復至滿耐久（${repairLabel}）`;
+      repairBtn.append(icon("repair", 16));
+      repairBtn.addEventListener("click", () => {
+        const result = repairBuilding(ctx.getWorld(), building.id);
+        if (!result.ok) notify(result.reason);
+        else notify(`${building.label} 已修復完畢！`);
+        onWorldChange();
+        refresh(true);
+      });
+      row.append(repairBtn);
+    }
   }
-  row.append(el("span", "muted-copy", `${count} / ${UNIT_CAP}`));
+  root.append(row);
+}
+
+/** 機場或起飛測試工廠之空中出擊介面。 */
+function renderSortie(ctx, world, building) {
+  if (building.owner !== "player") return;
+  const isAirfield = building.type === "airfield";
+  const canFactoryTakeoff = policyActive(world, "takeoffTest")
+    && ["jetFactory", "bomberFactory", "hiTechFactory"].includes(building.type);
+  if (!isAirfield && !canFactoryTakeoff) return;
+
+  const { root, notify, onWorldChange, refresh, onStartTargetSortie } = ctx;
+  const kinds = Object.keys(AIRCRAFT_SPECS).filter(k => (building.inventory[k] || 0) >= 1);
+  if (!kinds.length) {
+    if (isAirfield) root.append(stat("aviation", "尚無停駐飛機（請由工廠調撥）", "出擊單位"));
+    return;
+  }
+  for (const kind of kinds) {
+    const count = Math.floor(building.inventory[kind]);
+    const spec = AIRCRAFT_SPECS[kind];
+    const row = el("div", "action-row");
+    row.append(icon("aviation", 18), el("span", "", `${spec.label} ×${count}`));
+    if (onStartTargetSortie) {
+      const targetBtn = iconButton("crosshair", `指定地點出擊${spec.label}`, "small");
+      targetBtn.addEventListener("click", () => onStartTargetSortie(building.id, kind, spec.label));
+      row.append(targetBtn);
+    }
+    const btn = iconButton("aviation", `立即出擊${spec.label}（直撲敵基地）`, "small");
+    btn.addEventListener("click", () => {
+      const result = launchSortie(ctx.getWorld(), building.id, kind);
+      if (!result.ok) notify(result.reason);
+      else notify(`${spec.label} 已升空出擊！`);
+      onWorldChange();
+      refresh(true);
+    });
+    row.append(btn);
+    root.append(row);
+  }
+}
+
+function renderTraining(ctx, world, building) {
+  if (building.owner !== "player") return;
+  const { root, notify, onWorldChange, refresh } = ctx;
+  const row = el("div", "action-row train-row");
+  const count = unitCount(world, "player");
+  const resources = getResourceDefinitions();
+  const isAuto = Boolean(building.autoTrain);
+  const autoKind = building.autoTrain || building.training?.kind || "infantry";
+
+  if (building.training) {
+    const spec = UNIT_TYPES[building.training.kind || "infantry"] || UNIT_TYPES.infantry;
+    const dur = building.training.duration || TRAIN_SECONDS;
+    row.append(icon("train", 18), el("span", "", `訓練${spec.short} ${Math.floor(building.training.progress)} / ${dur}s`));
+  } else {
+    const group = el("div", "train-unit-grid");
+    for (const spec of Object.values(UNIT_TYPES)) {
+      const locked = unitLockReason(world, spec.id);
+      const btn = el("button", `tiny-button wide unit-train-btn${locked ? " locked" : ""}`, spec.short);
+      btn.type = "button";
+      const costText = Object.entries(spec.cost).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、");
+      const speedBoost = (building.type === "barracks" ? 1.5 : 1) * (building.quality || 1);
+      const sec = (spec.duration / speedBoost).toFixed(1).replace(/\.0$/, "");
+      btn.setAttribute("aria-label", spec.id === "infantry" ? "訓練步兵" : `訓練${spec.label}`);
+      btn.title = locked
+        ? `${spec.label}（需先解鎖：${locked}）`
+        : `${spec.label}（${sec}s · HP ${spec.hp} · 攻 ${spec.damage} · 射程 ${spec.range}｜${costText}）`;
+      btn.addEventListener("click", () => {
+        const w = ctx.getWorld();
+        const result = trainUnit(w, "player", spec.id, building.id);
+        if (building.autoTrain && !locked) setAutoTrain(w, building.id, spec.id);
+        if (!result.ok) notify(result.reason);
+        onWorldChange();
+        refresh(true);
+      });
+      group.append(btn);
+    }
+    row.append(icon("train", 16), group);
+  }
+
+  const autoBtn = el("button", `tiny-button wide auto-train-btn${isAuto ? " active" : ""}`, "連續");
+  autoBtn.type = "button";
+  autoBtn.setAttribute("aria-pressed", String(isAuto));
+  autoBtn.setAttribute("aria-label", "自動連續產兵");
+  autoBtn.title = isAuto ? `已開啟連續產兵（${UNIT_TYPES[autoKind]?.short || "步兵"}），點擊關閉` : "開啟後自動連續訓練單位";
+  autoBtn.addEventListener("click", () => {
+    const w = ctx.getWorld();
+    const nextKind = isAuto ? null : autoKind;
+    setAutoTrain(w, building.id, nextKind);
+    notify(nextKind ? `已開啟${building.label}連續自動產兵（${UNIT_TYPES[nextKind].label}）` : `已關閉${building.label}連續產兵`);
+    onWorldChange();
+    refresh(true);
+  });
+  row.append(autoBtn, el("span", "muted-copy", `${count} / ${UNIT_CAP}`));
   root.append(row);
 }
 
@@ -195,7 +301,9 @@ function renderFactory(ctx, building) {
     onWorldChange();
     refresh(true);
   });
-  root.append(el("div", "action-row", ""), select, add);
+  const addRow = el("div", "action-row factory-add-row");
+  addRow.append(select, add);
+  root.append(addRow);
 }
 
 function iconButton(iconName, label, className) {
