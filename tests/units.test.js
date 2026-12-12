@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createWorld, advanceWorld, buildAt, checkBuild, getHQ } from "../src/simulation/world.js";
-import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS } from "../src/simulation/economy.js";
+import { BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS } from "../src/simulation/economy.js";
 import { UNIT_CAP, createUnit, damageEntity, producibleUnits, startUnitProduction, supplyUsed, unitCount } from "../src/simulation/combat.js";
 import { UNIT_TYPES, unitLabel } from "../src/data/units.js";
 import { unlockAllTech, isBuildingUnlocked } from "../src/simulation/tech.js";
@@ -158,4 +158,14 @@ test("vehicles need modules from the module factory, which are consumed on assem
   assert.equal(hq.inventory.engine, 0);
   assert.ok(BUILDING_DEFINITIONS.moduleFactory.recipes.includes("lockSystem"));
   assert.ok(producibleUnits("tankFactory").includes("artillery"));
+});
+
+test("second-tier industrial goods chain from raw resources (coal from mines, gas = oil)", () => {
+  assert.ok("coal" in BUILDING_DEFINITIONS.metalMine.extractor.outputs);
+  assert.equal("gas" in RESOURCE_DEFINITIONS, false);
+  const made = new Set(Object.values(RECIPES).flatMap(recipe => Object.keys(recipe.outputs)));
+  for (const item of ["nuclearFuel", "gasoline", "plastic", "propellant", "fuel", "explosive", "semiconductor", "radar", "aviationSteel", "steel"]) assert.ok(made.has(item), item);
+  assert.deepEqual(RECIPES.radar.inputs, { semiconductor: 2, battery: 1 });
+  assert.deepEqual(RECIPES.explosive.inputs, { fuel: 1 });
+  assert.ok(RECIPES.steelCoal.inputs.coal && RECIPES.steelCoal.inputs.iron);
 });

@@ -53,8 +53,8 @@ const RAW_DEFINITIONS = {
   },
   metalMine: {
     ...MINE_BASE, label: "普通金屬礦井", glyph: "金", color: "#c58c69", cost: { wood: 40, stone: 30 }, power: 2, look: "mine", category: "extraction",
-    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, tungsten: 0.5, uranium: 0.4 } },
-    note: "須在普通金屬礦 3 格內；選擇開採鐵、銅、鈾或鎢。"
+    extractor: { kind: "deposit", deposit: "commonMetal", outputs: { iron: 1, copper: 1, coal: 1, tungsten: 0.5, uranium: 0.4 } },
+    note: "須在普通金屬礦 3 格內；選擇開採鐵、銅、煤炭、鈾或鎢。"
   },
   refinery: {
     ...MINE_BASE, label: "煉礦場", glyph: "煉", color: "#c8a0d0", cost: { wood: 60, stone: 60, iron: 20 }, power: 3, look: "refinery", category: "extraction",
@@ -73,10 +73,13 @@ const RAW_DEFINITIONS = {
   },
 
   // 工業
-  steelworks: factory("普通煉鋼廠", "鋼", "#86b9d4", { wood: 90, stone: 90 }, ["steel"]),
+  steelworks: factory("普通煉鋼廠", "鋼", "#86b9d4", { wood: 90, stone: 90 }, ["steel", "steelCoal"]),
   batteryFactory: factory("電池工廠", "池", "#84c9d9", { wood: 80, stone: 70, iron: 30, copper: 20 }, ["batteryCopperIron", "batteryUranium", "batteryLithium", "batteryZincManganese"]),
   coolantFactory: factory("冷凍工廠", "冷", "#82d7e8", { wood: 70, stone: 70, iron: 20, steel: 10 }, ["coolant"]),
-  alloyFactory: factory("合金工廠", "合", "#b9c6d2", { wood: 60, stone: 80, iron: 40, steel: 40 }, ["stainlessSteel", "lightSteel", "toughSteel", "attackSteel", "armorSteel"], { power: 6 }),
+  alloyFactory: factory("合金工廠", "合", "#b9c6d2", { wood: 60, stone: 80, iron: 40, steel: 40 }, ["stainlessSteel", "aviationSteel", "lightSteel", "toughSteel", "attackSteel", "armorSteel"], { power: 6 }),
+  oilRefinery: factory("煉油廠", "油", "#d3ad59", { wood: 80, stone: 90, iron: 30, steel: 20 }, ["gasoline", "plastic"], { power: 5 }),
+  chemicalPlant: factory("化工廠", "化", "#c8a890", { wood: 70, stone: 90, iron: 30, steel: 30 }, ["propellantGasoline", "propellantOil", "fuelGasoline", "fuelOil", "explosive", "nuclearFuel"], { power: 6 }),
+  electronicsFactory: factory("電子工廠", "電", "#80c8a8", { stone: 80, iron: 30, copper: 40, steel: 30 }, ["semiconductorCopper", "semiconductorIron", "radar"], { power: 6 }),
   researchLab: factory("核能研究室", "研", "#8fe3a0", { stone: 100, iron: 40, copper: 40, steel: 60 }, ["research"], { power: 6, look: "lab", capacity: 800 }),
 
   // 軍火

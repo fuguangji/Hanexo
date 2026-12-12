@@ -22,6 +22,18 @@ export const RESOURCE_DEFINITIONS = {
   manganese: { label: "錳", color: "#b07fb8" },
   magnesium: { label: "鎂", color: "#e0e0c0" },
   zinc: { label: "鋅", color: "#8fb0c0" },
+  // 煤炭（普通金屬礦井產物；天然氣視同石油）
+  coal: { label: "煤炭", color: "#5c6166" },
+  // 二級工業品
+  nuclearFuel: { label: "核燃料", color: "#b8e870" },
+  gasoline: { label: "汽油", color: "#e8c870" },
+  plastic: { label: "塑膠", color: "#c8e0f0" },
+  propellant: { label: "推進劑", color: "#e8a890" },
+  fuel: { label: "燃料", color: "#e0b050" },
+  explosive: { label: "炸藥", color: "#e07860" },
+  semiconductor: { label: "半導體", color: "#80c8a8" },
+  radar: { label: "雷達", color: "#70d0e0" },
+  aviationSteel: { label: "航空用鋼", color: "#b8d0e8" },
   // 鋼與合金
   steel: { label: "鋼", color: "#d8e0e8" },
   stainlessSteel: { label: "不鏽鋼", color: "#e6eef2" },
@@ -81,6 +93,21 @@ export const RECIPES = Object.fromEntries([
   recipe("lockSystem", "鎖定系統", { battery: 2, copper: 1 }, { lockSystem: 1 }, 8, { chemicalWaste: 0.2 }),
   // 普通煉鋼廠
   recipe("steel", "煉鋼", { iron: 3, stone: 1 }, { steel: 2 }, 5, { slag: 1 }),
+  recipe("steelCoal", "煉鋼（鐵＋煤炭）", { iron: 2, coal: 1 }, { steel: 3 }, 5, { slag: 0.8 }),
+  // 煉油廠（天然氣視同石油）
+  recipe("gasoline", "汽油", { oil: 2 }, { gasoline: 2 }, 4, { chemicalWaste: 0.3 }),
+  recipe("plastic", "塑膠", { oil: 2 }, { plastic: 2 }, 4, { chemicalWaste: 0.4 }),
+  // 化工廠
+  recipe("propellantGasoline", "推進劑（汽油）", { gasoline: 1 }, { propellant: 2 }, 5, { chemicalWaste: 0.3 }),
+  recipe("propellantOil", "推進劑（石油）", { oil: 2 }, { propellant: 2 }, 6, { chemicalWaste: 0.5 }),
+  recipe("fuelGasoline", "燃料（汽油）", { gasoline: 1 }, { fuel: 2 }, 4, { chemicalWaste: 0.2 }),
+  recipe("fuelOil", "燃料（石油）", { oil: 2 }, { fuel: 2 }, 5, { chemicalWaste: 0.4 }),
+  recipe("explosive", "炸藥", { fuel: 1 }, { explosive: 2 }, 5, { chemicalWaste: 0.3 }),
+  recipe("nuclearFuel", "核燃料", { uranium: 1 }, { nuclearFuel: 2 }, 8, { chemicalWaste: 0.5 }),
+  // 電子工廠
+  recipe("semiconductorCopper", "半導體（銅＋鋁）", { copper: 1, aluminum: 1 }, { semiconductor: 2 }, 6, { chemicalWaste: 0.2 }),
+  recipe("semiconductorIron", "半導體（鐵＋鎂）", { iron: 1, magnesium: 1 }, { semiconductor: 2 }, 6, { chemicalWaste: 0.2 }),
+  recipe("radar", "雷達", { semiconductor: 2, battery: 1 }, { radar: 1 }, 8, { scrap: 0.2 }),
   // 電池工廠（四種原料組合）
   recipe("batteryCopperIron", "電池（銅＋鐵）", { copper: 1, iron: 1 }, { battery: 2 }, 4, { chemicalWaste: 0.2 }),
   recipe("batteryUranium", "電池（石頭＋鈾）", { stone: 2, uranium: 1 }, { battery: 4 }, 5, { chemicalWaste: 0.4 }),
@@ -92,6 +119,7 @@ export const RECIPES = Object.fromEntries([
   recipe("stainlessSteel", "不鏽鋼", { steel: 1, chromium: 1, manganese: 1 }, { stainlessSteel: 2 }, 6, { slag: 0.3 }),
   recipe("lightSteel", "輕鋼", { aluminum: 1, magnesium: 1 }, { lightSteel: 2 }, 5, { slag: 0.2 }),
   recipe("toughSteel", "韌鋼", { titanium: 1, zinc: 1 }, { toughSteel: 2 }, 6, { slag: 0.2 }),
+  recipe("aviationSteel", "航空用鋼", { steel: 2, titanium: 1 }, { aviationSteel: 2 }, 7, { slag: 0.3 }),
   recipe("attackSteel", "攻擊鋼", { tungsten: 1, titanium: 1 }, { attackSteel: 2 }, 6, { slag: 0.3 }),
   recipe("armorSteel", "裝甲鋼", { chromium: 1, manganese: 1, titanium: 1 }, { armorSteel: 2 }, 7, { slag: 0.4 }),
   // 導彈、鈾彈、核武
