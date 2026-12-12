@@ -443,52 +443,113 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
   .tutorial-meter { height: 4px; }
 }
 
-/* ========== 第六輪：按鈕立體感（陰影、亮部）與動畫 ========== */
+/* ========== 第七輪：工業極簡（向量線條、扁平面板、細亮邊） ==========
+   原則：1px 線框、單色填充、一條細亮邊＋極淡陰影；啟用狀態用橘色底線與淡色填充，不再使用厚重斜角與漸層。
+   所有裝飾（角標、警示條）皆為內嵌 SVG，與圖示同為向量。 */
 :root {
-  --hi: rgba(255,255,255,.22);            /* 上緣亮部 */
-  --hi-soft: rgba(255,255,255,.14);        /* 上半部漸層亮光 */
-  --lo: rgba(0,0,0,.38);                   /* 下緣暗部 */
-  --foot: #0b0e0d;                         /* 按鈕底部厚度 */
-  --glow: rgba(238,106,44,.55);
-  --raise: inset 0 1px 0 var(--hi), inset 0 12px 14px -10px var(--hi-soft), inset 0 -1px 0 var(--lo);
+  --surface: #232a27; --surface-2: #2b3330; --surface-3: #343d39;
+  --rule: #3b4540; --rule-hi: #66736b;
+  --hi: rgba(255,255,255,.08);
+  --tint: rgba(238,106,44,.14);
+  --glow: rgba(238,106,44,.45);
 }
 
-/* 凸起按鈕：上緣亮線＋上半部柔光＋底部厚度＋落地陰影 */
-.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button {
-  box-shadow: var(--raise), 0 3px 0 var(--foot), 0 7px 10px -2px rgba(0,0,0,.5);
-  text-shadow: 0 1px 0 rgba(0,0,0,.35);
+/* 面板：扁平底色＋細框＋四角向量角標 */
+body .plate {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: 3px;
+  box-shadow: inset 0 1px 0 var(--hi), 0 6px 18px rgba(0,0,0,.28);
 }
-.icon-button .icon, .map-tool .icon, .build-tab .icon { filter: drop-shadow(0 1px 0 rgba(0,0,0,.45)); }
-.icon-button:hover:not(:disabled), .small-button:hover:not(:disabled), .tiny-button:hover:not(:disabled), .map-tool:hover,
-.build-button:hover, .build-tab:hover, .speed-cycle:hover, .unit-button:hover:not(:disabled) {
-  box-shadow: var(--raise), 0 4px 0 var(--foot), 0 10px 14px -2px rgba(0,0,0,.55), 0 0 0 1px rgba(238,106,44,.35);
+body .plate::before {
+  background:
+    linear-gradient(#7d8a83, #7d8a83) 4px 4px / 8px 1px no-repeat, linear-gradient(#7d8a83, #7d8a83) 4px 4px / 1px 8px no-repeat,
+    linear-gradient(#7d8a83, #7d8a83) calc(100% - 4px) 4px / 8px 1px no-repeat, linear-gradient(#7d8a83, #7d8a83) calc(100% - 4px) 4px / 1px 8px no-repeat,
+    linear-gradient(#7d8a83, #7d8a83) 4px calc(100% - 4px) / 8px 1px no-repeat, linear-gradient(#7d8a83, #7d8a83) 4px calc(100% - 4px) / 1px 8px no-repeat,
+    linear-gradient(#7d8a83, #7d8a83) calc(100% - 4px) calc(100% - 4px) / 8px 1px no-repeat, linear-gradient(#7d8a83, #7d8a83) calc(100% - 4px) calc(100% - 4px) / 1px 8px no-repeat;
+  opacity: .55;
 }
-/* 按下：往下沉、陰影收起 */
-.icon-button:active:not(:disabled), .small-button:active:not(:disabled), .tiny-button:active:not(:disabled), .map-tool:active,
-.build-button:active, .build-tab:active, .speed-cycle:active, .unit-button:active:not(:disabled), .mode-card:active {
-  transform: translateY(2px);
-  box-shadow: inset 0 2px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(0,0,0,.3), 0 1px 0 var(--foot);
+body .topbar::after { height: 2px; bottom: -3px; opacity: 1; background: linear-gradient(90deg, var(--signal) 0 72px, var(--rule) 72px 100%); }
+body .nameplate::after { height: 3px; background: linear-gradient(90deg, var(--signal) 0 96px, var(--rule) 96px 100%); }
+body .nameplate h1 { text-shadow: none; color: #d6dad2; }
+
+/* 讀數窗與指示燈：扁平 */
+body .lcd { color: var(--ok); background: #0d1210; border: 1px solid #2a332f; border-radius: 2px; box-shadow: none; text-shadow: 0 0 6px rgba(143,227,160,.35); }
+body .led { border: 0; box-shadow: none; background: #4a3a36; }
+body .led.on { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+
+/* 按鈕：細框、單色底、一條頂部亮邊；懸停提亮框線，按下下沉 1px */
+body :is(.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button) {
+  color: var(--text); background: var(--surface-2); border: 1px solid var(--rule); border-radius: 3px;
+  box-shadow: inset 0 1px 0 var(--hi), 0 1px 2px rgba(0,0,0,.35); text-shadow: none;
 }
-/* 啟用中：橘色面板＋發光邊緣 */
-.icon-button[aria-pressed="true"], .icon-button.active, .small-button.active, .small-button.primary, .small-button[aria-pressed="true"],
-.map-tool[aria-pressed="true"], .build-button.active, .build-tab.active, .speed-cycle, .panel-open[aria-expanded="true"] {
-  box-shadow: var(--raise), inset 0 1px 0 rgba(255,225,190,.55), 0 3px 0 #5a2509, 0 0 14px -2px var(--glow), 0 7px 10px -2px rgba(0,0,0,.5);
-  text-shadow: 0 1px 0 rgba(255,200,150,.35);
+body :is(.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .speed-cycle, .unit-button):hover:not(:disabled) {
+  background: var(--surface-3); border-color: var(--rule-hi);
 }
-.dock-button { box-shadow: inset 0 1px 0 var(--hi-soft); text-shadow: 0 1px 0 rgba(0,0,0,.35); }
-.dock-button.active, .dock-button[aria-pressed="true"] { box-shadow: inset 0 1px 0 rgba(255,225,190,.55), inset 0 -2px 0 #7a3210, 0 0 16px -4px var(--glow); }
-.dock-button:active { filter: brightness(1.15); }
-.more-menu button:active { box-shadow: inset 0 2px 6px rgba(0,0,0,.45); }
-.build-button.locked, .icon-button:disabled, .small-button:disabled, .tiny-button:disabled, .unit-button:disabled { box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 0 var(--foot); text-shadow: none; }
+body :is(.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .speed-cycle, .unit-button, .mode-card):active:not(:disabled) {
+  transform: translateY(1px); background: #202724; box-shadow: inset 0 1px 3px rgba(0,0,0,.55);
+}
+body :is(.icon-button, .map-tool, .build-tab, .dock-button) .icon { filter: none; }
+body :is(.icon-button, .small-button, .map-tool, .build-button, .build-tab, .speed-cycle, .unit-button):focus-visible,
+body .dock-button:focus-visible, body .more-menu button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+
+/* 啟用中：淡橘底＋橘框＋底部亮條 */
+body :is(.icon-button[aria-pressed="true"], .icon-button.active, .small-button.active, .small-button[aria-pressed="true"], .map-tool[aria-pressed="true"],
+  .build-button.active, .build-tab.active, .panel-open[aria-expanded="true"]) {
+  color: #ffc7a3; background: var(--tint); border-color: var(--signal); font-weight: 600;
+  box-shadow: inset 0 -2px 0 var(--signal), 0 0 12px -5px var(--glow);
+}
+body .build-button.active .build-name, body .build-tab.active { color: #ffc7a3; }
+/* 主要操作：實心橘 */
+body .small-button.primary, body .speed-cycle {
+  color: #1b1006; background: var(--signal); border-color: var(--signal); font-weight: 700; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 1px 2px rgba(0,0,0,.4);
+}
+body .small-button.primary:hover:not(:disabled), body .speed-cycle:hover { background: #f58348; border-color: #f58348; }
+body .build-button.locked, body :is(.icon-button, .small-button, .tiny-button, .unit-button):disabled { box-shadow: none; background: transparent; }
+
+/* HUD：速度鍵合併為分段控制 */
+body .speed-group { gap: 0; padding: 0; margin-left: 4px; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; background: var(--surface-2); }
+body .speed-group .icon-button { border: 0; border-radius: 0; box-shadow: none; background: transparent; border-right: 1px solid var(--rule); }
+body .speed-group .icon-button:last-child { border-right: 0; }
+body .speed-group .icon-button.active, body .speed-group .icon-button[aria-pressed="true"] { background: var(--tint); box-shadow: inset 0 -2px 0 var(--signal); color: #ffc7a3; }
+body .time-controls > #pause-button { width: 42px; }
+body #pause-button[aria-pressed="true"] { background: var(--signal); border-color: var(--signal); color: #1b1006; box-shadow: none; }
+
+/* 地圖工具列：垂直分段 */
+body .map-tools { gap: 0; background: rgba(28,34,32,.92); border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; box-shadow: 0 6px 16px rgba(0,0,0,.4); }
+body .map-tool { border: 0; border-radius: 0; box-shadow: none; background: transparent; border-bottom: 1px solid var(--rule); }
+body .map-tool:last-child { border-bottom: 0; }
+body .map-tool[aria-pressed="true"] { background: var(--tint); box-shadow: inset -2px 0 0 var(--signal); }
+
+/* 建造面板：分頁底線式，建築為方格卡 */
+body .build-tabs { gap: 0; border: 1px solid var(--rule); border-radius: 3px; overflow: hidden; background: var(--surface-2); }
+body .build-tab { border: 0; border-radius: 0; box-shadow: none; background: transparent; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); color: var(--muted); }
+body .build-tab:nth-child(4n) { border-right: 0; }
+body .build-tab:nth-last-child(-n+4) { border-bottom: 0; }
+body .build-tab.active { color: #ffc7a3; background: var(--tint); box-shadow: inset 0 -2px 0 var(--signal); }
+body .build-button { border-radius: 3px; background: var(--surface-2); }
+body .build-button:hover { border-color: var(--rule-hi); }
+body .build-grid { gap: 6px; }
+
+/* 手機底部操作列：線條分隔、啟用以頂部亮條表示 */
+body .dock { background: var(--surface); border-top: 1px solid var(--rule); }
+body .dock-button { color: var(--muted); background: transparent; border: 0; border-right: 1px solid var(--rule); box-shadow: none; text-shadow: none; }
+body .dock-button:last-child { border-right: 0; }
+body .dock-button.active, body .dock-button[aria-pressed="true"], body .dock-button[aria-expanded="true"] { color: #ffc7a3; background: var(--tint); box-shadow: inset 0 2px 0 var(--signal); }
+body .dock-button:active { background: var(--surface-3); filter: none; }
+body .more-menu button { color: var(--text); border-bottom: 1px solid var(--rule); }
+body .more-menu button:active { background: var(--tint); box-shadow: none; }
+
+/* 主選單卡片 */
+body .mode-card { background: var(--surface-2); }
+body .mode-card:hover { border-color: var(--signal); }
+body .mode-card.is-off { opacity: .55; }
+
+/* 提示、教學卡、資訊卡：左側細橘條 */
+body .notice { background: var(--surface-2); border: 1px solid var(--rule); border-left: 3px solid var(--signal); box-shadow: 0 8px 22px rgba(0,0,0,.5); }
 
 /* 單位生產（兵工廠、戰車工廠、總部） */
 .unit-list { display: grid; gap: 8px; margin-top: 8px; }
-.unit-button {
-  position: relative; display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center;
-  width: 100%; min-height: 56px; padding: 7px 10px; text-align: left; color: var(--text);
-  background: linear-gradient(180deg, #444e49, #2e3633); border: 1px solid var(--edge); border-bottom-width: 3px; border-radius: 2px;
-}
-.unit-glyph { display: grid; place-items: center; width: 30px; height: 30px; font: 900 1.05rem var(--display); color: #1b1006; background: linear-gradient(180deg, #f6b25a, #d58a2a); border: 1px solid #52210a; border-radius: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+.unit-button { position: relative; display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center; width: 100%; min-height: 56px; padding: 7px 10px; text-align: left; }
+.unit-glyph { display: grid; place-items: center; width: 30px; height: 30px; font: 900 1.05rem var(--display); color: #ffc7a3; background: var(--tint); border: 1px solid var(--signal); border-radius: 2px; }
 .unit-button .unit-glyph { grid-row: 1 / span 3; }
 .unit-name { font-weight: 700; font-size: .88rem; }
 .unit-stats { font-size: .7rem; color: var(--muted); }
@@ -497,29 +558,20 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 .unit-progress .capacity-meter { flex: 1 1 100%; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button, .dock-button {
-    transition: transform .12s cubic-bezier(.2,.9,.3,1.2), box-shadow .14s ease-out, background-color .14s, border-color .14s, filter .14s;
+  body :is(.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button, .dock-button) {
+    transition: background-color .14s, border-color .14s, box-shadow .14s, transform .08s, color .14s;
   }
-  .icon-button:hover:not(:disabled), .small-button:hover:not(:disabled), .tiny-button:hover:not(:disabled), .map-tool:hover,
-  .build-button:hover, .build-tab:hover, .speed-cycle:hover, .unit-button:hover:not(:disabled) { transform: translateY(-1px); }
-  .icon-button:hover:not(:disabled) .icon, .map-tool:hover .icon, .build-tab:hover .icon { transform: scale(1.1); }
-  .icon-button .icon, .map-tool .icon, .build-tab .icon, .dock-button .icon { transition: transform .15s cubic-bezier(.2,.9,.3,1.4); }
-  .dock-button:active .icon { transform: scale(.88); }
-  /* 啟用中的按鈕像指示燈一樣緩慢呼吸 */
-  .icon-button[aria-pressed="true"], .map-tool[aria-pressed="true"], .build-button.active, .panel-open[aria-expanded="true"], .dock-button[aria-pressed="true"] {
-    animation: lamp 2.6s ease-in-out infinite;
-  }
-  @keyframes lamp { 50% { box-shadow: var(--raise), inset 0 1px 0 rgba(255,225,190,.55), 0 3px 0 #5a2509, 0 0 22px 0 rgba(238,106,44,.8), 0 7px 10px -2px rgba(0,0,0,.5); } }
-  /* 亮部掃過：滑過可操作按鈕時，上緣亮線閃一下 */
-  .build-button:not(.locked):hover, .unit-button:hover:not(:disabled) { animation: sweep .5s ease-out; }
-  @keyframes sweep { from { filter: brightness(1.35); } to { filter: brightness(1); } }
-  /* 新生產的單位卡片、單位工廠進度條 */
-  .unit-list .unit-button { animation: rise .25s ease-out both; }
-  .unit-list .unit-button:nth-child(2) { animation-delay: .05s; }
-  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-  .unit-progress .capacity-fill { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.22) 0 6px, transparent 6px 12px); background-size: 17px 100%; animation: belt .8s linear infinite; }
+  body :is(.icon-button, .map-tool, .build-tab, .dock-button) .icon { transition: transform .16s cubic-bezier(.2,.9,.3,1.3); }
+  body :is(.icon-button:hover:not(:disabled), .map-tool:hover, .build-tab:hover) .icon { transform: scale(1.08); }
+  body .dock-button:active .icon { transform: scale(.9); }
+  /* 啟用中的按鈕底線緩慢呼吸 */
+  body :is(.icon-button[aria-pressed="true"], .map-tool[aria-pressed="true"], .build-button.active, .panel-open[aria-expanded="true"]) { animation: pulse-line 2.8s ease-in-out infinite; }
+  @keyframes pulse-line { 50% { box-shadow: inset 0 -2px 0 var(--signal), 0 0 16px -2px var(--glow); } }
+  .unit-list .unit-card { animation: rise .22s ease-out both; }
+  @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
+  .unit-progress .capacity-fill { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.2) 0 6px, transparent 6px 12px); background-size: 17px 100%; animation: belt .8s linear infinite; }
   @keyframes belt { to { background-position: 17px 0; } }
-  .more-menu:not([hidden]) { animation: rise .18s ease-out; }
+  .more-menu:not([hidden]) { animation: rise .16s ease-out; }
 }
 
 /* 載具模組配置 */

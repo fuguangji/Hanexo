@@ -249,8 +249,8 @@ export function createRenderer(canvas) {
     traceUnitShape(unit.kind, cx, cy, radius);
     ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
     ctx.fill();
-    ctx.lineWidth = selected ? 3 : 1.5;
-    ctx.strokeStyle = selected ? "#ffffff" : "#3a2a12";
+    ctx.lineWidth = selected ? 2 : 1;
+    ctx.strokeStyle = selected ? "#ffffff" : "rgba(20,14,6,.85)";
     ctx.stroke();
     if (unit.kind && unit.kind !== "infantry" && tile >= 20) {
       ctx.fillStyle = "#1b1006"; ctx.font = `800 ${Math.max(8, radius * 1.05)}px "Noto Sans TC", sans-serif`;

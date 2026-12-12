@@ -10,8 +10,8 @@ function slab(ctx, left, top, s, fill, stroke) {
   ctx.fillStyle = fill;
   ctx.fillRect(left, top, s, s);
   ctx.strokeStyle = stroke;
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(left, top, s, s);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(left + 0.5, top + 0.5, s - 1, s - 1);
 }
 
 const line = (ctx, width, color, points) => {
@@ -182,11 +182,6 @@ export function drawStructure(ctx, structure, geometry, ownerColor, selected, qu
   } else {
     slab(ctx, left, top, s, ownerColor, "#121719");
     if (quality.details) {
-      ctx.strokeStyle = "rgba(15,20,22,.62)"; ctx.lineWidth = Math.max(1, tile * 0.035);
-      ctx.beginPath();
-      ctx.moveTo(left + s * 0.12, top + s * 0.72); ctx.lineTo(left + s * 0.88, top + s * 0.72);
-      ctx.moveTo(left + s * 0.18, top + s * 0.12); ctx.lineTo(left + s * 0.18, top + s * 0.66);
-      ctx.stroke();
       DETAIL[look]?.(ctx, frame);
       if (definition?.glyph && structure.type !== "hq" && tile >= 22) {
         ctx.fillStyle = "rgba(0,0,0,.72)"; ctx.fillRect(left + s * 0.58, top + s * 0.62, s * 0.4, s * 0.36);
