@@ -2,9 +2,8 @@ import { BUILDING_DEFINITIONS, RECIPES } from "./economy.js";
 import { UNIT_CAP, startUnitProduction, supplyUsed, trainUnit } from "./combat.js";
 import { isWalkable } from "./grid.js";
 import { EXTRA, EXTRA_INTERVAL, PLAN } from "../data/ai-plan.js";
-import { acceptsResource } from "./tech.js";
 import {
-  addProductionJob, buildAt, checkBuild, createTransferOrder, issueMove, setBuildingOutput
+  addProductionJob, buildAt, checkBuild, issueMove, setBuildingOutput
 } from "./world.js";
 
 /**
@@ -19,7 +18,6 @@ const JOBS = {
   arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
   moduleFactory: ["engine", "lightArmor", "cannonModule"]
 };
-const AMMO_STOCK = { flamethrower: { oil: 20, wood: 12 }, crossbow: { arrow: 30 }, gunTurret: { bullet: 40, steelBullet: 20 } };
 
 export function createAIState() {
   return { timer: 0, wave: 0, waveTimer: FIRST_WAVE, planIndex: 0, extraIndex: 0, extraTimer: EXTRA_INTERVAL, builtExtra: 0 };
@@ -39,7 +37,6 @@ export function advanceAI(world, dt) {
   if (!hq) return;
   build(world, ai);
   setupJobs(world);
-  supply(world, hq);
   train(world, ai);
   attack(world, ai);
 }
@@ -102,42 +99,6 @@ function setupJobs(world) {
   }
 }
 const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, engine: 4, lightArmor: 4, cannonModule: 4 };
-
-function desiredStock(building) {
-  const want = {};
-  const definition = BUILDING_DEFINITIONS[building.type];
-  if (definition.generator) want[definition.generator.fuel] = 30;
-  for (const job of building.jobs) {
-    for (const [resource, amount] of Object.entries(RECIPES[job.recipeId].inputs)) want[resource] = Math.max(want[resource] || 0, amount * 6);
-  }
-  Object.assign(want, AMMO_STOCK[building.type]);
-  return want;
-}
-
-function pending(world, buildingId, resource) {
-  return world.transferOrders.filter(order => order.toId === buildingId && order.resource === resource)
-    .reduce((sum, order) => sum + order.amount, 0);
-}
-
-/** 以總部為集散點：多餘的產出送回總部，缺少的原料與彈藥從總部補給。 */
-function supply(world, hq) {
-  for (const building of world.structures) {
-    if (building.owner !== "enemy" || building === hq || building.hp <= 0) continue;
-    for (const [resource, amount] of Object.entries(building.inventory)) {
-      if (amount >= 4 && !acceptsResource(world.enemyView, building.type, resource)) {
-        createTransferOrder(world, building.id, hq.id, resource, Math.floor(amount));
-      }
-    }
-    for (const [resource, target] of Object.entries(desiredStock(building))) {
-      const have = (building.inventory[resource] || 0) + pending(world, building.id, resource);
-      const available = Math.floor((hq.inventory[resource] || 0) - (RESERVE[resource] || 0));
-      if (have >= target * 0.5 || available < 1) continue;
-      createTransferOrder(world, hq.id, building.id, resource, Math.min(Math.ceil(target - have), available));
-    }
-  }
-}
-// 總部保留的建造／訓練用量，避免補給把它們抽乾。
-const RESERVE = { wood: 40, iron: 15, stone: 40 };
 
 function train(world, ai) {
   if (ai.planIndex < 7) return;

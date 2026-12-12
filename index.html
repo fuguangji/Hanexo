@@ -72,6 +72,11 @@
               <div class="stat-cell" title="建築數量"><span data-icon="building"></span><strong id="building-value" class="lcd">1</strong><small>建築</small></div>
               <div class="stat-cell" title="控制格數"><span data-icon="flag"></span><strong id="territory-value" class="lcd">1</strong><small>領地</small></div>
             </section>
+            <section class="logistics-block" aria-label="自動物流">
+              <button id="logistics-toggle" type="button" class="logistics-toggle" aria-pressed="false" title="自動物流（L）：自動回收產出、補給原料與彈藥">
+                <span data-icon="transfer"></span><span class="logistics-text"><strong>自動物流</strong><small id="logistics-state">關閉</small></span><i class="led" aria-hidden="true"></i>
+              </button>
+            </section>
             <section class="panel-block" id="build-panel" aria-label="建造">
               <div id="build-menu" class="build-menu"></div>
               <button id="cancel-build" type="button" class="small-button full-width" hidden>取消建造（Esc）</button>
@@ -110,6 +115,7 @@
         <button type="button" id="dock-more" class="dock-button" aria-haspopup="menu" aria-expanded="false" aria-controls="more-menu"><span data-icon="more"></span><span>更多</span></button>
       </nav>
       <div id="more-menu" class="more-menu plate" role="menu" hidden>
+        <button type="button" role="menuitem" data-proxy="#logistics-toggle"><span data-icon="transfer"></span>自動物流 開／關</button>
         <button type="button" role="menuitem" data-proxy="#view-fit"><span data-icon="fit"></span>顯示整張地圖</button>
         <button type="button" role="menuitem" data-proxy="#help-open"><span data-icon="help"></span>操作說明</button>
         <button type="button" role="menuitem" data-proxy="[data-open-settings]"><span data-icon="settings"></span>畫質設定</button>

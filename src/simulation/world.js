@@ -1,6 +1,7 @@
 import { findPath } from "./pathfinding.js";
 import { CHUNK_SIZE, DEFAULT_SEED, MAP_NODES, MAP_STRUCTURES, MAP_UNITS, hash2, terrainAt } from "../data/map.js";
 import { inside, isWalkable, setCellOwner } from "./grid.js";
+import { advanceLogistics, createLogisticsState } from "./logistics.js";
 import { advanceCombat, advanceTraining, buildingMaxHp, createUnit } from "./combat.js";
 import { advanceAI, createAIState } from "./ai.js";
 import {
@@ -32,6 +33,7 @@ export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
     structures: MAP_STRUCTURES.map(item => makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null)),
     resourceNodes: [],
     transferOrders: [],
+    logistics: createLogisticsState({ enemy: enemyAI }),
     power: { capacity: 0, demand: 0, satisfaction: 1 },
     powers: { player: { capacity: 0, demand: 0, satisfaction: 1 }, enemy: { capacity: 0, demand: 0, satisfaction: 1 } },
     tech: createTechState(),
@@ -354,6 +356,7 @@ export function advanceWorld(world, dt) {
   advanceExtraction(world, dt);
   advanceProduction(world, dt);
   advanceStations(world);
+  advanceLogistics(world, dt, createTransferOrder);
   advanceTransfers(world, dt);
   updateCaptures(world);
 }

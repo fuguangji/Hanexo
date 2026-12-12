@@ -26,6 +26,7 @@ export const HOTKEYS = [
   { id: "slot", group: "建造", label: "選擇分類內第 1～9 項", show: "1–9", display: true },
   { id: "train", group: "建造", label: "總部訓練步兵", codes: ["KeyR"], show: "R" },
 
+  { id: "logistics", group: "面板", label: "自動物流 開／關", codes: ["KeyL"], show: "L" },
   { id: "tech", group: "面板", label: "科技樹與政策", codes: ["KeyT"], show: "T" },
   { id: "panel", group: "面板", label: "開關建造面板", codes: ["KeyB"], show: "B" },
   { id: "settings", group: "面板", label: "畫質設定", codes: ["KeyG"], show: "G" },

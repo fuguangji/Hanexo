@@ -1,3 +1,4 @@
+import { logisticsEnabled, setLogistics } from "./simulation/logistics.js";
 import {
   createWorld, advanceWorld, issueMove, selectAt, selectUnitsInRect, buildAt, checkBuild,
   getWorldStats, getHQ, getBuildingDefinitions, getResourceDefinitions
@@ -178,6 +179,7 @@ function startGame({ tutorial = false } = {}) {
   const id = session;
   tutorialMode = tutorial;
   world = createWorld({ enemyAI: !tutorial });
+  setLogistics(world, "player", !tutorial);
   if (tutorial) createTutorial(world);
   renderer = createRenderer(canvas);
   renderer.setQuality(quality);
@@ -381,8 +383,25 @@ function onUserView() {
 }
 function syncTutorial() { if (tutorialMode) tutorialPanel.refresh(); }
 
+function toggleLogistics() {
+  if (!world) return;
+  setLogistics(world, "player", !logisticsEnabled(world, "player"));
+  syncLogistics();
+  showNotice(logisticsEnabled(world, "player") ? "自動物流已開啟" : "自動物流已關閉");
+}
+function syncLogistics() {
+  const on = logisticsEnabled(world, "player");
+  const button = $("#logistics-toggle");
+  button.setAttribute("aria-pressed", String(on));
+  button.querySelector(".led").classList.toggle("on", on);
+  const orders = world.transferOrders.filter(order => order.fromId && world.structures.find(item => item.id === order.toId)?.owner === "player").length;
+  $("#logistics-state").textContent = on ? (orders ? `運作中・${orders} 筆運送` : "運作中・待命") : "關閉";
+}
+$("#logistics-toggle").addEventListener("click", toggleLogistics);
+
 function updateHud(force = false) {
   if (!world) return;
+  syncLogistics();
   const stats = getWorldStats(world);
   $("#unit-value").textContent = String(stats.playerUnits);
   $("#building-value").textContent = String(stats.buildings);
@@ -526,6 +545,7 @@ const ACTIONS = {
     renderer.invalidate(); inspector.refresh(true); syncTutorial();
   },
   panel: togglePanel,
+  logistics: toggleLogistics,
   cancel: () => { if (!moreMenu.hidden) closeMoreMenu(); else if (buildMode) setBuildMode(null); else if (moveMode) moveModeButton.click(); else clearSelection(); },
   categoryPrev: () => buildMenu.cycleCategory(-1),
   categoryNext: () => buildMenu.cycleCategory(1),

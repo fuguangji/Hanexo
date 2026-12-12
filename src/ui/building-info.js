@@ -8,6 +8,7 @@ import {
   getRecipeDefinitions, getResourceDefinitions, getExtractionInfo
 } from "../simulation/world.js";
 import { STATION_WEAPONS, UNIT_CAP, WIRE, producibleUnits, startUnitProduction, supplyUsed, weaponsFor } from "../simulation/combat.js";
+import { isAutomated, setBuildingAutomation, logisticsEnabled } from "../simulation/logistics.js";
 import { SLOT_LABELS, SLOT_ORDER, normalizeLoadout, unitCost, unitStats, unitType } from "../data/units.js";
 
 /** 每座工廠、每種載具目前選的模組配置（只存在介面，不進存檔）。 */
@@ -19,7 +20,7 @@ import { icon } from "./icons.js";
 const JOB_STATES = { waiting: "待命", working: "生產中", paused: "已暫停" };
 
 export function renderBuildingInfo(ctx, world, building) {
-  const { root } = ctx;
+  const { root, refresh } = ctx;
   const resources = getResourceDefinitions();
   const used = Math.floor(inventoryTotal(building.inventory) + building.reservedIncoming);
   const meter = el("div", "capacity-meter");
@@ -49,6 +50,16 @@ export function renderBuildingInfo(ctx, world, building) {
   }
 
   renderUpgrade(ctx, building);
+  if (building.owner === "player" && building.type !== "hq" && building.type !== "warehouse" && building.type !== "outpost") {
+    const automated = isAutomated(building);
+    const toggle = el("button", "small-button logistics-row", "");
+    toggle.type = "button";
+    toggle.setAttribute("aria-pressed", String(automated));
+    toggle.title = logisticsEnabled(world, "player") ? "這座建築是否由自動物流供應原料、回收產出" : "全域自動物流目前關閉（按 L 開啟）";
+    toggle.append(icon("transfer", 16), el("span", "", `自動物流：${automated ? "開" : "關"}`));
+    toggle.addEventListener("click", () => { setBuildingAutomation(building, !automated); refresh(true); });
+    root.append(toggle);
+  }
   if (producibleUnits(building.type).length && building.owner === "player") renderTraining(ctx, world, building);
   renderExtraction(ctx, world, building);
   renderBuildingRole(ctx, world, building);
