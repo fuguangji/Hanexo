@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createWorld, advanceWorld, buildAt, checkBuild, getHQ } from "../src/simulation/world.js";
 import { BUILDING_DEFINITIONS, RECIPES, RESOURCE_DEFINITIONS } from "../src/simulation/economy.js";
 import { UNIT_CAP, createUnit, damageEntity, producibleUnits, startUnitProduction, supplyUsed, unitCount } from "../src/simulation/combat.js";
-import { UNIT_TYPES, unitLabel } from "../src/data/units.js";
+import { UNIT_TYPES, normalizeLoadout, unitCost, unitLabel, unitStats } from "../src/data/units.js";
 import { unlockAllTech, isBuildingUnlocked } from "../src/simulation/tech.js";
 import { PLAN, EXTRA } from "../src/data/ai-plan.js";
 
@@ -39,8 +39,8 @@ test("unit table is complete and unit factories only reference known units", () 
 
 test("createUnit takes its stats from the unit kind", () => {
   const tank = createUnit("t", "戰車", 1, 1, "player", "heavyTank");
-  assert.equal(tank.hp, UNIT_TYPES.heavyTank.hp);
-  assert.equal(tank.armor, UNIT_TYPES.heavyTank.armor);
+  assert.equal(tank.hp, 650, "500 chassis + heavy plate 150");
+  assert.equal(tank.armor, 5);
   assert.equal(tank.supply, 4);
   assert.equal(createUnit("i", "步兵", 1, 1).kind, "infantry");
 });
@@ -122,7 +122,7 @@ test("combat respects unit kind: armor blunts weak hits and long range outreache
   const tank = createUnit("a", "戰車", 20, 20, "player", "heavyTank");
   world.units.push(tank);
   damageEntity(world, tank, 6, 0);
-  assert.equal(tank.hp, UNIT_TYPES.heavyTank.hp - 1, "6 damage vs armor 5 leaves the minimum 1");
+  assert.equal(tank.hp, 650 - 1, "6 damage vs armor 5 leaves the minimum 1");
   const sniper = createUnit("b", "狙擊手", 10, 25, "player", "sniper");
   const grunt = createUnit("c", "敵", 17, 25, "enemy");
   world.units.push(sniper, grunt);
@@ -180,7 +180,8 @@ test("tanks and artillery spend shells, run dry, and resupply near a depot holdi
   world.units.push(gun, dummy);
   run(world, 30);
   assert.equal(gun.ammo, 0, "fired all 6 shells");
-  assert.equal(dummy.hp, 100000 - 6 * (UNIT_TYPES.artillery.damage - 0));
+  assert.equal(dummy.hp, 100000 - 6 * (gun.damage - 0));
+  assert.equal(gun.damage, 34);
   const hpAfter = dummy.hp;
   run(world, 10);
   assert.equal(dummy.hp, hpAfter, "no shells, no fire");
@@ -208,4 +209,38 @@ test("ammo and module recipes exist and chain from second-tier goods", () => {
   assert.ok(factories.every(Boolean));
   const made = new Set(Object.values(RECIPES).flatMap(recipe => Object.keys(recipe.outputs)));
   for (const item of ["shell", "airBomb", "decoy", "highExplosive", "thermobaric", "empModule", "radioGuide", "commsModule"]) assert.ok(made.has(item), item);
+});
+
+test("vehicles are assembled from chosen modules: stats, cost and validation follow the loadout", () => {
+  assert.deepEqual(unitCost("lightTank"), { iron: 20, steel: 10, engine: 1, lightArmor: 1, cannonModule: 1 });
+  const plated = unitStats("lightTank", { armor: "heavyPlate", weapon: "cannonModule", munition: "armorPiercingModule" });
+  assert.equal(plated.armor, 5);
+  assert.equal(plated.hp, 470);
+  assert.equal(plated.pierce, 3);
+  assert.ok(plated.speed < unitStats("lightTank").speed);
+  const sniperish = unitStats("lightTank", { weapon: "cannonModule", sight: "radioGuide" });
+  assert.equal(sniperish.range, 7);
+  assert.equal(normalizeLoadout("lightTank", { weapon: null }).ok, false, "weapon is mandatory");
+  assert.equal(normalizeLoadout("artillery", { armor: "heavyPlate" }).ok, false, "artillery has no armor slot");
+  assert.equal(normalizeLoadout("sniper", {}).loadout && Object.keys(normalizeLoadout("sniper", {}).loadout).length, 0);
+});
+
+test("a custom loadout is paid for, built and carried by the finished unit; armor piercing ignores armor", () => {
+  const world = rich();
+  const tanks = placeFree(world, "tankFactory");
+  const hq = getHQ(world);
+  const before = { ...hq.inventory };
+  const loadout = { armor: "lightArmor", weapon: "howitzerModule", sight: "opticalGuide", munition: "armorPiercingModule" };
+  assert.equal(startUnitProduction(world, tanks.id, "lightTank", loadout).ok, true);
+  for (const module of Object.values(loadout)) assert.equal(hq.inventory[module], before[module] - 1);
+  assert.equal(startUnitProduction(world, placeFree(world, "tankFactory").id, "lightTank", { weapon: "radioGuide" }).ok, false);
+  powered(world);
+  run(world, UNIT_TYPES.lightTank.seconds + 2);
+  const made = world.units.at(-1);
+  assert.deepEqual(made.loadout, loadout);
+  assert.equal(made.pierce, 3);
+  assert.equal(made.range, 5 + 3 + 1);
+  const armored = createUnit("hv", "敵", 1, 1, "enemy", "heavyTank");
+  damageEntity(world, armored, 6, 3);
+  assert.equal(armored.hp, armored.maxHp - 4, "armor 5 − pierce 3 = 2 → 6 − 2");
 });

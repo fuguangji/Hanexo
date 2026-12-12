@@ -8,7 +8,10 @@ import {
   getRecipeDefinitions, getResourceDefinitions, getExtractionInfo
 } from "../simulation/world.js";
 import { STATION_WEAPONS, UNIT_CAP, WIRE, producibleUnits, startUnitProduction, supplyUsed, weaponsFor } from "../simulation/combat.js";
-import { unitType } from "../data/units.js";
+import { SLOT_LABELS, SLOT_ORDER, normalizeLoadout, unitCost, unitStats, unitType } from "../data/units.js";
+
+/** 每座工廠、每種載具目前選的模組配置（只存在介面，不進存檔）。 */
+const loadoutChoices = new Map();
 import { generatorSpec, powerFactor } from "../simulation/tech.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 import { icon } from "./icons.js";
@@ -97,24 +100,53 @@ function renderTraining(ctx, world, building) {
   }
   const list = el("div", "unit-list");
   for (const kind of producibleUnits(building.type)) {
-    const stats = unitType(kind);
+    const type = unitType(kind);
+    const key = `${building.id}:${kind}`;
+    const choice = loadoutChoices.get(key) ?? {};
+    const fitted = normalizeLoadout(kind, choice);
+    const loadout = fitted.ok ? fitted.loadout : normalizeLoadout(kind).loadout;
+    const stats = { ...type, ...unitStats(kind, loadout) };
+    const cost = unitCost(kind, loadout);
+    const card = el("div", "unit-card");
     const button = el("button", "unit-button", "");
     button.type = "button";
-    button.title = `${stats.label}（${costText(stats.cost)}，${stats.seconds} 秒）\n${stats.note}`;
-    button.setAttribute("aria-label", `生產${stats.label}`);
+    button.title = `${type.label}（${costText(cost)}，${type.seconds} 秒）\n${type.note}`;
+    button.setAttribute("aria-label", `生產${type.label}`);
     button.append(
-      el("span", "unit-glyph", stats.glyph),
-      el("span", "unit-name", stats.label),
-      el("span", "unit-stats", `HP ${stats.hp}・攻 ${stats.damage}・射 ${stats.range}・甲 ${stats.armor}`),
-      el("span", "unit-cost", `${costText(stats.cost)}・${stats.seconds}s・額度 ${stats.supply}`)
+      el("span", "unit-glyph", type.glyph),
+      el("span", "unit-name", type.label),
+      el("span", "unit-stats", `HP ${stats.hp}・攻 ${stats.damage}・射 ${stats.range}・甲 ${stats.armor}${stats.pierce ? `（穿 ${stats.pierce}）` : ""}・速 ${stats.speed}`),
+      el("span", "unit-cost", `${costText(cost)}・${type.seconds}s・額度 ${type.supply}`)
     );
     button.addEventListener("click", () => {
-      const result = startUnitProduction(ctx.getWorld(), building.id, kind);
+      const result = startUnitProduction(ctx.getWorld(), building.id, kind, loadout);
       if (!result.ok) notify(result.reason);
       onWorldChange();
       refresh(true);
     });
-    list.append(button);
+    card.append(button);
+    if (type.slots) {
+      const slots = el("div", "loadout");
+      for (const slot of SLOT_ORDER) {
+        const options = type.slots[slot] ?? [];
+        if (!options.length) continue;
+        const label = el("label", "loadout-slot", "");
+        label.append(el("span", "", SLOT_LABELS[slot]));
+        const select = el("select", "");
+        select.setAttribute("aria-label", `${type.label}${SLOT_LABELS[slot]}模組`);
+        if (slot !== "weapon") select.append(new Option("（無）", ""));
+        for (const module of options) select.append(new Option(resources[module]?.label || module, module));
+        select.value = loadout[slot] ?? "";
+        select.addEventListener("change", () => {
+          loadoutChoices.set(key, { ...loadout, [slot]: select.value || null });
+          refresh(true);
+        });
+        label.append(select);
+        slots.append(label);
+      }
+      card.append(slots);
+    }
+    list.append(card);
   }
   root.append(list);
 }

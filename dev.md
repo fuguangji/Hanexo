@@ -42,6 +42,7 @@
 
 1. 在 `src/data/units.js` 的 `UNIT_TYPES` 加一筆：血量、傷害、射程、間隔、護甲、速度、`supply`（兵力額度）、`cost`（從總部庫存扣）、`seconds`、`shape`（circle／diamond／square／triangle／hex）與 `glyph`。
 2. 把單位 id 放進某個單位工廠的 `units` 清單（`src/data/buildings.js` 的 `unitFactory(...)`）；要新工廠就在那裡加一筆並指定 `look`（`src/render/sprites.js` 的 `DETAIL`）。
+2b. 載具可加 `slots`（各欄位可選模組）與 `defaultLoadout`；模組效果寫在 `MODULE_EFFECTS`（`src/data/units.js`），成本與數值用 `unitCost`／`unitStats` 計算。
 3. 新工廠需要在 `src/simulation/tech.js` 的 `TECH_NODES` 某節點 `unlocks` 中列出。
 4. 要讓敵方 AI 使用：把工廠放進 `src/data/ai-plan.js`；AI 會依序輪流生產工廠的單位。
 5. 開火特效顏色在 `src/render/renderer.js` 的 `EFFECT_COLORS`（以單位 id 為鍵）。

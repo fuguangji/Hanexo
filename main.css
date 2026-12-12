@@ -521,3 +521,10 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
   @keyframes belt { to { background-position: 17px 0; } }
   .more-menu:not([hidden]) { animation: rise .18s ease-out; }
 }
+
+/* 載具模組配置 */
+.unit-card { display: grid; gap: 4px; }
+.loadout { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 8px; padding: 6px 8px; background: var(--lcd-bg); border: 1px solid var(--edge); border-radius: 2px; box-shadow: inset 0 2px 4px rgba(0,0,0,.5); }
+.loadout-slot { display: grid; gap: 2px; font-size: .68rem; color: var(--muted); }
+.loadout-slot select { min-height: 32px; padding: 0 4px; font-size: .76rem; color: var(--text); background: #1c2220; border: 1px solid var(--line); border-radius: 2px; }
+@media (max-width: 760px) { .loadout-slot select { min-height: 40px; } }
