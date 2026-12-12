@@ -26,12 +26,17 @@ export const UNIT_TYPES = {
   lightTank: {
     label: "輕型戰車", enemyLabel: "敵方輕型戰車", glyph: "戰", shape: "square", role: "裝甲",
     hp: 320, damage: 14, range: 5, cooldown: 1.1, armor: 3, speed: 1.3, supply: 2,
-    cost: { iron: 50, copper: 15, steel: 30 }, seconds: 24, note: "機動的裝甲單位，佔 2 個兵力額度。"
+    cost: { iron: 20, steel: 10, engine: 1, lightArmor: 1, cannonModule: 1 }, seconds: 24, note: "機動的裝甲單位，佔 2 個兵力額度。"
   },
   heavyTank: {
     label: "重型戰車", enemyLabel: "敵方重型戰車", glyph: "重", shape: "hex", role: "裝甲",
     hp: 650, damage: 28, range: 6, cooldown: 1.8, armor: 5, speed: 0.7, supply: 4,
-    cost: { iron: 90, copper: 30, steel: 70 }, seconds: 40, note: "厚重護甲與大口徑主砲，佔 4 個兵力額度。"
+    cost: { iron: 40, steel: 20, engine: 1, heavyPlate: 1, cannonModule: 1, lockSystem: 1 }, seconds: 40, note: "厚重護甲與大口徑主砲，佔 4 個兵力額度。"
+  },
+  artillery: {
+    label: "大砲", enemyLabel: "敵方大砲", glyph: "砲", shape: "circle", role: "火砲",
+    hp: 90, damage: 34, range: 10, cooldown: 3.5, armor: 1, speed: 0.6, supply: 3,
+    cost: { iron: 30, steel: 30, engine: 1, howitzerModule: 1, lockSystem: 1 }, seconds: 30, note: "超遠射程的榴彈砲，血量低、移動慢，佔 3 個兵力額度。"
   }
 };
 

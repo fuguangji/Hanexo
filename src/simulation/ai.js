@@ -16,7 +16,8 @@ const FIRST_WAVE = 240;
 const MIN_WAVE_GAP = 50;
 
 const JOBS = {
-  arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"]
+  arrowFactory: ["arrow"], steelworks: ["steel"], ammoFactory: ["bullet", "steelBullet"],
+  moduleFactory: ["engine", "lightArmor", "cannonModule"]
 };
 const AMMO_STOCK = { flamethrower: { oil: 20, wood: 12 }, crossbow: { arrow: 30 }, gunTurret: { bullet: 40, steelBullet: 20 } };
 
@@ -100,7 +101,7 @@ function setupJobs(world) {
     }
   }
 }
-const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60 };
+const PRODUCT_CAP = { arrow: 80, steel: 60, bullet: 100, steelBullet: 60, engine: 4, lightArmor: 4, cannonModule: 4 };
 
 function desiredStock(building) {
   const want = {};

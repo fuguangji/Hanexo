@@ -21,7 +21,7 @@ export const TECH_NODES = [
   { id: "copper", label: "銅（彈藥）", requires: ["iron"], cost: { stone: 80, iron: 30 }, unlocks: ["ammoFactory", "gunTurret"], note: "子彈與槍砲。" },
   { id: "drill", label: "軍事訓練", requires: ["copper"], cost: { iron: 50, copper: 20 }, unlocks: ["barracks"], note: "兵工廠：突擊兵與狙擊手。" },
   { id: "steel", label: "鋼", requires: ["copper"], cost: { iron: 60, copper: 30 }, unlocks: ["steelworks"], note: "煉鋼；多數進階建築的基礎。" },
-  { id: "armor", label: "裝甲載具", requires: ["steel", "drill"], cost: { iron: 60, copper: 40, steel: 30 }, unlocks: ["tankFactory"], note: "戰車工廠：輕型與重型戰車。" },
+  { id: "armor", label: "裝甲載具", requires: ["steel", "drill"], cost: { iron: 60, copper: 40, steel: 30 }, unlocks: ["tankFactory", "moduleFactory"], note: "戰車工廠、大砲，以及生產引擎、裝甲與武器模組的模組工廠。" },
   { id: "cooling", label: "鎢・冷凍技術", requires: ["steel"], cost: { iron: 60, copper: 40, steel: 20 }, unlocks: ["refinery", "coolantFactory", "alloyFactory", "razorWire"], note: "稀有金屬、冷凍劑與合金。" },
   { id: "battery", label: "電池・固態汽油", requires: ["steel"], cost: { copper: 50, steel: 30 }, unlocks: ["batteryFactory", "batteryLauncher", "empGun"], note: "電池與電能武器。" },
   { id: "missile", label: "導彈", requires: ["cooling", "battery"], cost: { copper: 60, steel: 60 }, unlocks: ["samFactory", "aaTower"], note: "需要冷凍技術與電池兩條支線。" },

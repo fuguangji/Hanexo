@@ -97,9 +97,11 @@ const RAW_DEFINITIONS = {
   barracks: unitFactory("兵工廠", "兵", "#c9a96a", { wood: 80, stone: 60, iron: 40 }, ["assault", "sniper"], {
     note: "生產突擊兵與狙擊手。"
   }),
-  tankFactory: unitFactory("戰車工廠", "車", "#9fb08a", { stone: 100, iron: 80, copper: 30, steel: 60 }, ["lightTank", "heavyTank"], {
-    power: 8, look: "garage", note: "生產輕型與重型戰車。"
+  tankFactory: unitFactory("戰車工廠", "車", "#9fb08a", { stone: 100, iron: 80, copper: 30, steel: 60 }, ["lightTank", "heavyTank", "artillery"], {
+    power: 8, look: "garage", note: "生產輕型、重型戰車與大砲；需要模組工廠的引擎、裝甲與武器模組。"
   }),
+  moduleFactory: factory("模組工廠", "模", "#b9a27a", { stone: 90, iron: 50, copper: 30, steel: 40 },
+    ["engine", "heavyPlate", "lightArmor", "cannonModule", "howitzerModule", "lockSystem"], { category: "military", power: 6, capacity: 1500 }),
 
   // 攻擊站
   flamethrower: station("火焰噴射器", "焰", "#e07a3a", { wood: 40, stone: 20, iron: 10 }, ["wood", "oil"], {

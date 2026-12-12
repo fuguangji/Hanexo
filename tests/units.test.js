@@ -144,3 +144,18 @@ test("enemy AI plan includes unit factories and the enemy fields them", () => {
   assert.ok(factory, "AI built a barracks");
   assert.ok(world.units.some(unit => unit.owner === "enemy" && unit.kind !== "infantry"), "enemy has a non-infantry unit");
 });
+
+test("vehicles need modules from the module factory, which are consumed on assembly", () => {
+  const world = rich();
+  const tanks = placeFree(world, "tankFactory");
+  const hq = getHQ(world);
+  hq.inventory.engine = 0;
+  const refused = startUnitProduction(world, tanks.id, "artillery");
+  assert.equal(refused.ok, false);
+  assert.ok(refused.missing.some(([resource]) => resource === "engine"));
+  hq.inventory.engine = 1;
+  assert.equal(startUnitProduction(world, tanks.id, "artillery").ok, true);
+  assert.equal(hq.inventory.engine, 0);
+  assert.ok(BUILDING_DEFINITIONS.moduleFactory.recipes.includes("lockSystem"));
+  assert.ok(producibleUnits("tankFactory").includes("artillery"));
+});

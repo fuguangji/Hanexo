@@ -26,7 +26,7 @@ export const PLAN = [
 export const EXTRA = [
   { type: "gunTurret", at: [38, 16] }, { type: "crossbow", at: [37, 13] }, { type: "flamethrower", at: [37, 19] },
   { type: "razorWire", at: [35, 14] }, { type: "razorWire", at: [35, 18] },
-  { type: "steelworks", at: [46, 8] }, { type: "tankFactory", at: [43, 9] }
+  { type: "steelworks", at: [46, 8] }, { type: "moduleFactory", at: [44, 8] }, { type: "tankFactory", at: [43, 9] }
 ];
 export const EXTRA_INTERVAL = 70;
 

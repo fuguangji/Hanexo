@@ -45,6 +45,13 @@ export const RESOURCE_DEFINITIONS = {
   highAltFighter: { label: "高空戰鬥機", color: "#c0d8f0" },
   recon: { label: "偵察機", color: "#a0d8d0" },
   techPoints: { label: "技術點", color: "#8fe3a0" },
+  // 軍事單位模組（模組工廠生產；組裝單位時從總部庫存消耗）
+  engine: { label: "內燃活塞引擎", color: "#c9a06a" },
+  heavyPlate: { label: "重鋼板裝甲", color: "#8d9aa6" },
+  lightArmor: { label: "輕裝甲", color: "#b6c0c4" },
+  cannonModule: { label: "機炮模組", color: "#e0b070" },
+  howitzerModule: { label: "榴彈模組", color: "#d98a5a" },
+  lockSystem: { label: "鎖定系統", color: "#8fd8c8" },
   // 能源與化工
   battery: { label: "電池", color: "#84c9d9" },
   coolant: { label: "冷凍劑", color: "#82d7e8" },
@@ -65,6 +72,13 @@ export const RECIPES = Object.fromEntries([
   // 彈藥工廠
   recipe("bullet", "子彈", { copper: 1, oil: 1 }, { bullet: 4 }, 4, { scrap: 0.3 }),
   recipe("steelBullet", "鋼子彈", { steel: 1, oil: 1 }, { steelBullet: 4 }, 4, { scrap: 0.5 }),
+  // 模組工廠
+  recipe("engine", "內燃活塞引擎", { steel: 1, copper: 1, oil: 1 }, { engine: 1 }, 8, { scrap: 0.2 }),
+  recipe("heavyPlate", "重鋼板裝甲", { steel: 3 }, { heavyPlate: 1 }, 8, { slag: 0.5 }),
+  recipe("lightArmor", "輕裝甲", { iron: 3 }, { lightArmor: 1 }, 5, { scrap: 0.2 }),
+  recipe("cannonModule", "機炮模組", { steel: 2, copper: 1 }, { cannonModule: 1 }, 8, { scrap: 0.3 }),
+  recipe("howitzerModule", "榴彈模組", { steel: 3, copper: 1, oil: 1 }, { howitzerModule: 1 }, 10, { scrap: 0.4 }),
+  recipe("lockSystem", "鎖定系統", { battery: 2, copper: 1 }, { lockSystem: 1 }, 8, { chemicalWaste: 0.2 }),
   // 普通煉鋼廠
   recipe("steel", "煉鋼", { iron: 3, stone: 1 }, { steel: 2 }, 5, { slag: 1 }),
   // 電池工廠（四種原料組合）
