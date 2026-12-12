@@ -40,6 +40,7 @@ const ICONS = {
   industry: "M12 9a3 3 0 100 6 3 3 0 000-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1",
   munitions: "M9 20V9l3-5 3 5v11zM9 14h6",
   aviation: "M12 3l2 7 8 3v2l-8-1-1 5 3 2v1l-5-1-5 1v-1l3-2-1-5-8 1v-2l8-3z",
+  military: "M4 20h16M6 20V10l3-3h6l3 3v10M9 7V4h6v3M10 14h4",
   defense: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
   storage: "M4 8l8-4 8 4v10l-8 4-8-4zM4 8l8 4 8-4M12 12v10",
   // 介面與資訊

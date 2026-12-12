@@ -1,5 +1,5 @@
 import { BUILDING_DEFINITIONS, RECIPES } from "./economy.js";
-import { UNIT_CAP, trainUnit, unitCount } from "./combat.js";
+import { UNIT_CAP, startUnitProduction, supplyUsed, trainUnit } from "./combat.js";
 import { isWalkable } from "./grid.js";
 import { EXTRA, EXTRA_INTERVAL, PLAN } from "../data/ai-plan.js";
 import { acceptsResource } from "./tech.js";
@@ -139,7 +139,17 @@ function supply(world, hq) {
 const RESERVE = { wood: 40, iron: 15, stone: 40 };
 
 function train(world, ai) {
-  if (ai.planIndex < 7 || unitCount(world, "enemy") >= Math.min(UNIT_CAP, 3 + ai.wave * 2)) return;
+  if (ai.planIndex < 7) return;
+  const budget = Math.min(UNIT_CAP, 4 + ai.wave * 3);
+  if (supplyUsed(world, "enemy") >= budget) return;
+  // 單位工廠優先（依兵種輪流），總部補足基本步兵。
+  for (const building of world.structures) {
+    if (building.owner !== "enemy" || building.training || building.hp <= 0) continue;
+    const kinds = BUILDING_DEFINITIONS[building.type]?.units;
+    if (!kinds?.length) continue;
+    const kind = kinds[(ai.unitRotation = (ai.unitRotation ?? -1) + 1) % kinds.length];
+    startUnitProduction(world, building.id, kind);
+  }
   trainUnit(world, "enemy");
 }
 

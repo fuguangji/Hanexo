@@ -10,6 +10,7 @@ export const BUILDING_CATEGORIES = [
   { id: "industry", label: "工業" },
   { id: "munitions", label: "軍火" },
   { id: "aviation", label: "航空" },
+  { id: "military", label: "軍事" },
   { id: "defense", label: "攻擊站" },
   { id: "storage", label: "儲存" }
 ];
@@ -23,6 +24,12 @@ const factory = (label, glyph, color, cost, recipes, options = {}) => ({
   look: options.look ?? "factory", note: options.note
 });
 
+// 單位工廠：生產 data/units.js 裡的軍事單位，成本從總部庫存扣除，生產期間耗電。
+const unitFactory = (label, glyph, color, cost, units, options = {}) => ({
+  label, glyph, color, cost, units, size: 1, capacity: 200, power: options.power ?? 5, category: "military",
+  look: options.look ?? "barracks", note: options.note
+});
+
 // 攻擊站：ammo 是可補給的資源；weapons 定義地面戰鬥（彈藥依序嘗試，有庫存的第一個優先）。
 // 沒有 weapons 的攻擊站（防空塔、機場）只顯示彈藥就緒狀態，等空戰系統實作。
 const station = (label, glyph, color, cost, ammo, options = {}) => ({
@@ -33,6 +40,8 @@ const station = (label, glyph, color, cost, ammo, options = {}) => ({
 });
 
 const RAW_DEFINITIONS = {
+  // 中立據點：地圖預置、可佔領，不可建造。
+  outpost: { label: "據點", glyph: "據", cost: {}, capacity: 1000, color: "#a39f92", size: 1, look: "outpost", category: "storage", hidden: true },
   hq: { label: "總部", glyph: "部", cost: {}, capacity: 3000, color: "#e8a23c", size: 1, look: "hq", category: "storage", hidden: true, hp: 600, armor: 3 },
   warehouse: { label: "倉庫", glyph: "倉", cost: { wood: 65, stone: 55 }, capacity: 3000, color: "#b8c6d0", size: 1, look: "warehouse", category: "storage", hp: 240 },
 
@@ -83,6 +92,14 @@ const RAW_DEFINITIONS = {
   bomberFactory: factory("轟炸機工廠", "炸", "#8fb0d0", { stone: 80, copper: 40, steel: 80, battery: 10 }, ["bomber"], { category: "aviation", power: 8, look: "hangar" }),
   reconFactory: factory("偵察機工廠", "偵", "#a0d8d0", { stone: 70, copper: 30, steel: 60, battery: 10 }, ["recon"], { category: "aviation", power: 6, look: "hangar" }),
   hiTechFactory: factory("高科技戰機工廠", "高", "#c0d8f0", { stone: 120, copper: 60, steel: 120, battery: 20, techPoints: 20 }, ["highAltFighter"], { category: "aviation", power: 10, look: "hangar" }),
+
+  // 軍事（單位工廠）
+  barracks: unitFactory("兵工廠", "兵", "#c9a96a", { wood: 80, stone: 60, iron: 40 }, ["assault", "sniper"], {
+    note: "生產突擊兵與狙擊手。"
+  }),
+  tankFactory: unitFactory("戰車工廠", "車", "#9fb08a", { stone: 100, iron: 80, copper: 30, steel: 60 }, ["lightTank", "heavyTank"], {
+    power: 8, look: "garage", note: "生產輕型與重型戰車。"
+  }),
 
   // 攻擊站
   flamethrower: station("火焰噴射器", "焰", "#e07a3a", { wood: 40, stone: 20, iron: 10 }, ["wood", "oil"], {

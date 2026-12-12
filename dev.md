@@ -11,7 +11,8 @@
 | `src/data/ai-plan.js` | 敵方 AI 的建造順序與補強建築 | 改敵方基地佈局、難度 |
 | `src/simulation/economy.js` | 資源定義、配方（重新匯出建築資料） | 新增資源或配方 |
 | `src/simulation/tech.js` | 科技樹、政策、政策效果 | 新增科技或政策 |
-| `src/simulation/combat.js` | 戰鬥規則、單位訓練 | 改傷害公式、單位數值 |
+| `src/data/units.js` | 軍事單位資料表（數值、成本、外形） | 新增或調整單位 |
+| `src/simulation/combat.js` | 戰鬥規則、單位生產（`startUnitProduction`） | 改傷害公式、生產規則 |
 | `src/simulation/ai.js` | 敵方 AI 決策 | 改 AI 行為 |
 | `src/simulation/world.js` | 世界狀態與每步模擬順序 | 很少需要改 |
 | `src/ui/icons.js` | 介面圖示（SVG 線條） | 新增按鈕圖示 |
@@ -36,6 +37,15 @@
 6. 執行 `node --test`。`tests/buildings.test.js` 會檢查成本、用電、產出與配方是否一致。
 
 數字（成本、速率、耐久、傷害）目前都是原型暫定值。
+
+## 新增一種軍事單位
+
+1. 在 `src/data/units.js` 的 `UNIT_TYPES` 加一筆：血量、傷害、射程、間隔、護甲、速度、`supply`（兵力額度）、`cost`（從總部庫存扣）、`seconds`、`shape`（circle／diamond／square／triangle／hex）與 `glyph`。
+2. 把單位 id 放進某個單位工廠的 `units` 清單（`src/data/buildings.js` 的 `unitFactory(...)`）；要新工廠就在那裡加一筆並指定 `look`（`src/render/sprites.js` 的 `DETAIL`）。
+3. 新工廠需要在 `src/simulation/tech.js` 的 `TECH_NODES` 某節點 `unlocks` 中列出。
+4. 要讓敵方 AI 使用：把工廠放進 `src/data/ai-plan.js`；AI 會依序輪流生產工廠的單位。
+5. 開火特效顏色在 `src/render/renderer.js` 的 `EFFECT_COLORS`（以單位 id 為鍵）。
+6. 補測試（`tests/units.test.js`），並更新 README 的單位表。
 
 ## 新增或修改礦點
 
@@ -112,4 +122,5 @@ node --test
 - `tests/buildings.test.js`：建築與配方一致性
 - `tests/tech.test.js`：科技與政策
 - `tests/combat.test.js`：戰鬥與敵方 AI
+- `tests/units.test.js`：軍事單位與單位工廠
 - `tests/simulation.test.js`、`tests/graphics.test.js`、`tests/account.test.js`

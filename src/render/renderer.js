@@ -1,4 +1,5 @@
 import { BUILDING_DEFINITIONS, RESOURCE_NODE_DEFINITIONS } from "../simulation/economy.js";
+import { unitType } from "../data/units.js";
 import { PALETTE, drawStructure, drawResourceNode } from "./sprites.js";
 
 const TILE_SIZE = 28;
@@ -244,14 +245,31 @@ export function createRenderer(canvas) {
       ctx.lineWidth = Math.max(1, tile * 0.07);
       ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.arc(cx, cy, tile * (selected ? 0.34 : 0.27), 0, Math.PI * 2);
+    const radius = tile * (selected ? 0.34 : 0.27) * (UNIT_SIZE[unit.kind] ?? 1);
+    traceUnitShape(unit.kind, cx, cy, radius);
     ctx.fillStyle = unit.stun > 0 ? "#9fd0e0" : unit.owner === "enemy" ? PALETTE.enemy : PALETTE.player;
     ctx.fill();
     ctx.lineWidth = selected ? 3 : 1.5;
     ctx.strokeStyle = selected ? "#ffffff" : "#3a2a12";
     ctx.stroke();
+    if (unit.kind && unit.kind !== "infantry" && tile >= 20) {
+      ctx.fillStyle = "#1b1006"; ctx.font = `800 ${Math.max(8, radius * 1.05)}px "Noto Sans TC", sans-serif`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(unitType(unit.kind).glyph, cx, cy + radius * 0.05);
+    }
     if (unit.hp < unit.maxHp) drawHealthBar(unit.x, unit.y + 0.15, unit.hp / unit.maxHp, tile, 0.7);
+  }
+
+  const UNIT_SIZE = { lightTank: 1.15, heavyTank: 1.3 };
+  /** 依單位種類描出標記形狀（外形與字樣讓玩家一眼分辨兵種）。 */
+  function traceUnitShape(kind, cx, cy, r) {
+    const shape = unitType(kind).shape;
+    ctx.beginPath();
+    if (shape === "diamond") { ctx.moveTo(cx, cy - r * 1.2); ctx.lineTo(cx + r * 1.1, cy); ctx.lineTo(cx, cy + r * 1.2); ctx.lineTo(cx - r * 1.1, cy); ctx.closePath(); }
+    else if (shape === "triangle") { ctx.moveTo(cx, cy - r * 1.2); ctx.lineTo(cx + r * 1.15, cy + r * 0.95); ctx.lineTo(cx - r * 1.15, cy + r * 0.95); ctx.closePath(); }
+    else if (shape === "square") ctx.rect(cx - r, cy - r * 0.85, r * 2, r * 1.7);
+    else if (shape === "hex") { for (let i = 0; i < 6; i++) { const a = Math.PI / 6 + (i * Math.PI) / 3; ctx[i ? "lineTo" : "moveTo"](cx + Math.cos(a) * r * 1.1, cy + Math.sin(a) * r * 1.1); } ctx.closePath(); }
+    else ctx.arc(cx, cy, r, 0, Math.PI * 2);
   }
 
   function drawHealthBar(cellX, cellY, ratio, tile, width) {
@@ -265,10 +283,11 @@ export function createRenderer(canvas) {
     ctx.fillRect(x, y, w * Math.max(0, ratio), Math.max(3, tile * 0.09));
   }
 
-  const EFFECT_COLORS = { unit: "#ffe9a8", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a" };
+  const EFFECT_COLORS = { unit: "#ffe9a8", flamethrower: "#ff8a3c", batteryLauncher: "#8fe6ff", empGun: "#c9a6ff", gunTurret: "#ffe9a8", crossbow: "#d8c08a", razorWire: "#d9503a",
+    assault: "#fff0b0", sniper: "#ffffff", lightTank: "#ffb86a", heavyTank: "#ff7a4a" };
   function drawEffect(effect, tile) {
     ctx.strokeStyle = EFFECT_COLORS[effect.kind] || "#ffffff";
-    ctx.lineWidth = effect.kind === "flamethrower" ? Math.max(2, tile * 0.18) : Math.max(1, tile * 0.07);
+    ctx.lineWidth = effect.kind === "flamethrower" ? Math.max(2, tile * 0.18) : effect.kind === "heavyTank" ? Math.max(2, tile * 0.14) : Math.max(1, tile * 0.07);
     ctx.globalAlpha = Math.min(1, effect.ttl / 0.12);
     ctx.beginPath();
     ctx.moveTo(camera.x + (effect.x1 + 0.5) * tile, camera.y + (effect.y1 + 0.5) * tile);

@@ -1,0 +1,146 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWorld, advanceWorld, buildAt, checkBuild, getHQ } from "../src/simulation/world.js";
+import { BUILDING_DEFINITIONS, RESOURCE_DEFINITIONS } from "../src/simulation/economy.js";
+import { UNIT_CAP, createUnit, damageEntity, producibleUnits, startUnitProduction, supplyUsed, unitCount } from "../src/simulation/combat.js";
+import { UNIT_TYPES, unitLabel } from "../src/data/units.js";
+import { unlockAllTech, isBuildingUnlocked } from "../src/simulation/tech.js";
+import { PLAN, EXTRA } from "../src/data/ai-plan.js";
+
+const rich = () => {
+  const world = createWorld();
+  unlockAllTech(world);
+  const hq = getHQ(world);
+  hq.capacity = 1e9;
+  for (const resource of Object.keys(RESOURCE_DEFINITIONS)) hq.inventory[resource] = 5000;
+  return world;
+};
+const placeFree = (world, type) => {
+  for (let y = 20; y < 30; y++) for (let x = 10; x < 40; x++) if (checkBuild(world, type, x, y).ok) return buildAt(world, type, x, y).building;
+  throw new Error("no free cell");
+};
+const run = (world, seconds) => { for (let t = 0; t < seconds - 1e-9; t += 0.1) advanceWorld(world, 0.1); };
+const powered = world => { const plant = placeFree(world, "thermalPlant"); plant.inventory.oil = 5000; return plant; };
+
+test("unit table is complete and unit factories only reference known units", () => {
+  for (const [kind, unit] of Object.entries(UNIT_TYPES)) {
+    assert.ok(unit.hp > 0 && unit.damage > 0 && unit.range > 0 && unit.cooldown > 0 && unit.speed > 0 && unit.supply >= 1 && unit.seconds > 0, kind);
+    for (const resource of Object.keys(unit.cost)) assert.ok(RESOURCE_DEFINITIONS[resource], `${kind} cost ${resource}`);
+  }
+  const factories = Object.entries(BUILDING_DEFINITIONS).filter(([, definition]) => definition.units);
+  assert.ok(factories.length >= 2);
+  for (const [type, definition] of factories) {
+    assert.equal(definition.category, "military");
+    for (const kind of definition.units) assert.ok(UNIT_TYPES[kind], `${type} → ${kind}`);
+  }
+  assert.deepEqual(producibleUnits("hq"), ["infantry"]);
+  assert.equal(unitLabel("assault", "enemy"), UNIT_TYPES.assault.enemyLabel);
+});
+
+test("createUnit takes its stats from the unit kind", () => {
+  const tank = createUnit("t", "戰車", 1, 1, "player", "heavyTank");
+  assert.equal(tank.hp, UNIT_TYPES.heavyTank.hp);
+  assert.equal(tank.armor, UNIT_TYPES.heavyTank.armor);
+  assert.equal(tank.supply, 4);
+  assert.equal(createUnit("i", "步兵", 1, 1).kind, "infantry");
+});
+
+test("unit factories need tech, and the new tech nodes gate them", () => {
+  const world = createWorld();
+  assert.equal(isBuildingUnlocked(world, "barracks"), false);
+  assert.equal(isBuildingUnlocked(world, "tankFactory"), false);
+  unlockAllTech(world);
+  assert.equal(isBuildingUnlocked(world, "barracks"), true);
+  assert.equal(isBuildingUnlocked(world, "tankFactory"), true);
+});
+
+test("a factory builds the unit it is asked for, paid from HQ stock, and the unit spawns next to it", () => {
+  const world = rich();
+  powered(world);
+  const barracks = placeFree(world, "barracks");
+  const hq = getHQ(world);
+  const before = { ...hq.inventory };
+  const stats = UNIT_TYPES.sniper;
+  assert.equal(startUnitProduction(world, barracks.id, "sniper").ok, true);
+  for (const [resource, amount] of Object.entries(stats.cost)) assert.equal(hq.inventory[resource], before[resource] - amount);
+  assert.equal(startUnitProduction(world, barracks.id, "assault").ok, false, "one at a time");
+  const units = unitCount(world, "player");
+  run(world, stats.seconds + 2);
+  assert.equal(unitCount(world, "player"), units + 1);
+  const made = world.units.at(-1);
+  assert.equal(made.kind, "sniper");
+  assert.equal(made.range, stats.range);
+  assert.equal(barracks.training, null);
+  assert.ok(Math.abs(made.x - barracks.x) <= 4 && Math.abs(made.y - barracks.y) <= 4);
+});
+
+test("factories refuse foreign units, missing stock and a full army", () => {
+  const world = rich();
+  const barracks = placeFree(world, "barracks");
+  assert.match(startUnitProduction(world, barracks.id, "heavyTank").reason, /無法生產/);
+  const hq = getHQ(world);
+  hq.inventory.copper = 0;
+  const poor = startUnitProduction(world, barracks.id, "sniper");
+  assert.equal(poor.ok, false);
+  assert.match(poor.reason, /庫存不足/);
+  hq.inventory.copper = 100;
+  for (let i = 0; i < UNIT_CAP; i++) world.units.push(createUnit(`f-${i}`, "x", 20, 20, "player"));
+  assert.match(startUnitProduction(world, barracks.id, "assault").reason, /上限/);
+});
+
+test("heavier units take more of the supply cap, including while being built", () => {
+  const world = rich();
+  const tanks = placeFree(world, "tankFactory");
+  const before = supplyUsed(world, "player");
+  startUnitProduction(world, tanks.id, "heavyTank");
+  assert.equal(supplyUsed(world, "player"), before + 4);
+});
+
+test("production stalls without power and speeds up as power returns", () => {
+  const world = rich();
+  const barracks = placeFree(world, "barracks");
+  startUnitProduction(world, barracks.id, "assault");
+  run(world, 3);
+  assert.equal(world.powers.player.satisfaction <= 1, true);
+  const idle = barracks.training.progress;
+  assert.ok(idle > 0, "no demand yet, so the grid is not short");
+  const plant = powered(world);
+  plant.inventory.oil = 0;
+  run(world, 2);
+  assert.ok(world.powers.player.demand > 0 && world.powers.player.satisfaction === 0, "demand with no fuel");
+  const stalled = barracks.training.progress;
+  run(world, 2);
+  assert.equal(barracks.training.progress, stalled);
+  assert.equal(barracks.blockedReason, "電力不足");
+  plant.inventory.oil = 100;
+  run(world, 2);
+  assert.ok(barracks.training.progress > stalled);
+});
+
+test("combat respects unit kind: armor blunts weak hits and long range outreaches short", () => {
+  const world = rich();
+  const tank = createUnit("a", "戰車", 20, 20, "player", "heavyTank");
+  world.units.push(tank);
+  damageEntity(world, tank, 6, 0);
+  assert.equal(tank.hp, UNIT_TYPES.heavyTank.hp - 1, "6 damage vs armor 5 leaves the minimum 1");
+  const sniper = createUnit("b", "狙擊手", 10, 25, "player", "sniper");
+  const grunt = createUnit("c", "敵", 17, 25, "enemy");
+  world.units.push(sniper, grunt);
+  run(world, 3);
+  assert.ok(grunt.hp < UNIT_TYPES.infantry.hp, "the sniper hits from 7 tiles");
+  assert.equal(sniper.hp, sniper.maxHp, "the infantry cannot reply from 7 tiles");
+});
+
+test("enemy AI plan includes unit factories and the enemy fields them", () => {
+  const types = new Set([...PLAN, ...EXTRA].map(entry => entry.type));
+  assert.ok(types.has("barracks"));
+  const world = createWorld({ enemyAI: true });
+  const hq = world.structures.find(item => item.id === "hq-enemy");
+  hq.capacity = 1e9;
+  for (const resource of Object.keys(RESOURCE_DEFINITIONS)) hq.inventory[resource] = 3000;
+  world.ai.waveTimer = 1e9;
+  run(world, 400);
+  const factory = world.structures.find(item => item.owner === "enemy" && item.type === "barracks");
+  assert.ok(factory, "AI built a barracks");
+  assert.ok(world.units.some(unit => unit.owner === "enemy" && unit.kind !== "infantry"), "enemy has a non-infantry unit");
+});

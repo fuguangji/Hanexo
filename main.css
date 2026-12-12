@@ -199,7 +199,7 @@ kbd { display: inline-block; min-width: 2.4em; padding: 1px 6px; text-align: cen
 .panel-block { padding: 10px 12px 12px; }
 
 .build-menu { display: grid; gap: 8px; }
-.build-tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.build-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .build-tab {
   display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0;
   color: var(--muted); background: rgba(0,0,0,.2); border: 1px solid var(--edge); border-bottom: 2px solid #0b0e0d; border-radius: 2px;
@@ -344,7 +344,7 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
 
 /* ---------- 建造選單：文字標籤＋說明列 ---------- */
 .build-menu { display: grid; gap: 8px; }
-.build-tabs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.build-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .build-tab { flex-direction: column; gap: 1px; min-height: 52px; padding: 4px 0 3px; }
 .tab-label { font-size: .64rem; line-height: 1.1; white-space: nowrap; }
 .build-button { flex-direction: column; justify-content: flex-start; gap: 2px; min-height: 76px; padding: 14px 3px 5px; }
@@ -441,4 +441,83 @@ body.in-game .topbar-tools .icon-button { width: 38px; height: 38px; }
   .tutorial-body { font-size: .76rem; line-height: 1.5; }
   .tutorial-card .icon-button.small { width: 36px; height: 36px; }
   .tutorial-meter { height: 4px; }
+}
+
+/* ========== 第六輪：按鈕立體感（陰影、亮部）與動畫 ========== */
+:root {
+  --hi: rgba(255,255,255,.22);            /* 上緣亮部 */
+  --hi-soft: rgba(255,255,255,.14);        /* 上半部漸層亮光 */
+  --lo: rgba(0,0,0,.38);                   /* 下緣暗部 */
+  --foot: #0b0e0d;                         /* 按鈕底部厚度 */
+  --glow: rgba(238,106,44,.55);
+  --raise: inset 0 1px 0 var(--hi), inset 0 12px 14px -10px var(--hi-soft), inset 0 -1px 0 var(--lo);
+}
+
+/* 凸起按鈕：上緣亮線＋上半部柔光＋底部厚度＋落地陰影 */
+.icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button {
+  box-shadow: var(--raise), 0 3px 0 var(--foot), 0 7px 10px -2px rgba(0,0,0,.5);
+  text-shadow: 0 1px 0 rgba(0,0,0,.35);
+}
+.icon-button .icon, .map-tool .icon, .build-tab .icon { filter: drop-shadow(0 1px 0 rgba(0,0,0,.45)); }
+.icon-button:hover:not(:disabled), .small-button:hover:not(:disabled), .tiny-button:hover:not(:disabled), .map-tool:hover,
+.build-button:hover, .build-tab:hover, .speed-cycle:hover, .unit-button:hover:not(:disabled) {
+  box-shadow: var(--raise), 0 4px 0 var(--foot), 0 10px 14px -2px rgba(0,0,0,.55), 0 0 0 1px rgba(238,106,44,.35);
+}
+/* 按下：往下沉、陰影收起 */
+.icon-button:active:not(:disabled), .small-button:active:not(:disabled), .tiny-button:active:not(:disabled), .map-tool:active,
+.build-button:active, .build-tab:active, .speed-cycle:active, .unit-button:active:not(:disabled), .mode-card:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 2px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(0,0,0,.3), 0 1px 0 var(--foot);
+}
+/* 啟用中：橘色面板＋發光邊緣 */
+.icon-button[aria-pressed="true"], .icon-button.active, .small-button.active, .small-button.primary, .small-button[aria-pressed="true"],
+.map-tool[aria-pressed="true"], .build-button.active, .build-tab.active, .speed-cycle, .panel-open[aria-expanded="true"] {
+  box-shadow: var(--raise), inset 0 1px 0 rgba(255,225,190,.55), 0 3px 0 #5a2509, 0 0 14px -2px var(--glow), 0 7px 10px -2px rgba(0,0,0,.5);
+  text-shadow: 0 1px 0 rgba(255,200,150,.35);
+}
+.dock-button { box-shadow: inset 0 1px 0 var(--hi-soft); text-shadow: 0 1px 0 rgba(0,0,0,.35); }
+.dock-button.active, .dock-button[aria-pressed="true"] { box-shadow: inset 0 1px 0 rgba(255,225,190,.55), inset 0 -2px 0 #7a3210, 0 0 16px -4px var(--glow); }
+.dock-button:active { filter: brightness(1.15); }
+.more-menu button:active { box-shadow: inset 0 2px 6px rgba(0,0,0,.45); }
+.build-button.locked, .icon-button:disabled, .small-button:disabled, .tiny-button:disabled, .unit-button:disabled { box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 0 var(--foot); text-shadow: none; }
+
+/* 單位生產（兵工廠、戰車工廠、總部） */
+.unit-list { display: grid; gap: 8px; margin-top: 8px; }
+.unit-button {
+  position: relative; display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto auto; column-gap: 10px; align-items: center;
+  width: 100%; min-height: 56px; padding: 7px 10px; text-align: left; color: var(--text);
+  background: linear-gradient(180deg, #444e49, #2e3633); border: 1px solid var(--edge); border-bottom-width: 3px; border-radius: 2px;
+}
+.unit-glyph { display: grid; place-items: center; width: 30px; height: 30px; font: 900 1.05rem var(--display); color: #1b1006; background: linear-gradient(180deg, #f6b25a, #d58a2a); border: 1px solid #52210a; border-radius: 2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.5); }
+.unit-button .unit-glyph { grid-row: 1 / span 3; }
+.unit-name { font-weight: 700; font-size: .88rem; }
+.unit-stats { font-size: .7rem; color: var(--muted); }
+.unit-cost { font-size: .7rem; color: #e0b867; }
+.unit-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: .82rem; }
+.unit-progress .capacity-meter { flex: 1 1 100%; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-button, .small-button, .tiny-button, .map-tool, .build-button, .build-tab, .mode-card, .speed-cycle, .unit-button, .dock-button {
+    transition: transform .12s cubic-bezier(.2,.9,.3,1.2), box-shadow .14s ease-out, background-color .14s, border-color .14s, filter .14s;
+  }
+  .icon-button:hover:not(:disabled), .small-button:hover:not(:disabled), .tiny-button:hover:not(:disabled), .map-tool:hover,
+  .build-button:hover, .build-tab:hover, .speed-cycle:hover, .unit-button:hover:not(:disabled) { transform: translateY(-1px); }
+  .icon-button:hover:not(:disabled) .icon, .map-tool:hover .icon, .build-tab:hover .icon { transform: scale(1.1); }
+  .icon-button .icon, .map-tool .icon, .build-tab .icon, .dock-button .icon { transition: transform .15s cubic-bezier(.2,.9,.3,1.4); }
+  .dock-button:active .icon { transform: scale(.88); }
+  /* 啟用中的按鈕像指示燈一樣緩慢呼吸 */
+  .icon-button[aria-pressed="true"], .map-tool[aria-pressed="true"], .build-button.active, .panel-open[aria-expanded="true"], .dock-button[aria-pressed="true"] {
+    animation: lamp 2.6s ease-in-out infinite;
+  }
+  @keyframes lamp { 50% { box-shadow: var(--raise), inset 0 1px 0 rgba(255,225,190,.55), 0 3px 0 #5a2509, 0 0 22px 0 rgba(238,106,44,.8), 0 7px 10px -2px rgba(0,0,0,.5); } }
+  /* 亮部掃過：滑過可操作按鈕時，上緣亮線閃一下 */
+  .build-button:not(.locked):hover, .unit-button:hover:not(:disabled) { animation: sweep .5s ease-out; }
+  @keyframes sweep { from { filter: brightness(1.35); } to { filter: brightness(1); } }
+  /* 新生產的單位卡片、單位工廠進度條 */
+  .unit-list .unit-button { animation: rise .25s ease-out both; }
+  .unit-list .unit-button:nth-child(2) { animation-delay: .05s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+  .unit-progress .capacity-fill { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.22) 0 6px, transparent 6px 12px); background-size: 17px 100%; animation: belt .8s linear infinite; }
+  @keyframes belt { to { background-position: 17px 0; } }
+  .more-menu:not([hidden]) { animation: rise .18s ease-out; }
 }

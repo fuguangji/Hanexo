@@ -35,6 +35,21 @@ const DETAIL = {
     rect(ctx, PALETTE.hazard, left + s * 0.72, top - s * 0.12, s * 0.13, s * 0.4);
     rect(ctx, PALETTE.ink, left + s * 0.75, top - s * 0.16, s * 0.2, s * 0.08);
   },
+  barracks(ctx, { cx, left, top, s, tile }) {
+    rect(ctx, "#2b3235", left + s * 0.1, top + s * 0.42, s * 0.8, s * 0.42);
+    ctx.fillStyle = "#3a4448";
+    ctx.beginPath(); ctx.moveTo(left + s * 0.04, top + s * 0.44); ctx.lineTo(cx, top + s * 0.16); ctx.lineTo(left + s * 0.96, top + s * 0.44); ctx.closePath(); ctx.fill();
+    rect(ctx, "#171d20", cx - s * 0.1, top + s * 0.6, s * 0.2, s * 0.24);
+    line(ctx, Math.max(1.5, tile * 0.05), "#e9e2d0", [[left + s * 0.22, top + s * 0.1], [left + s * 0.22, top + s * 0.42]]);
+    rect(ctx, PALETTE.signal, left + s * 0.22, top + s * 0.1, s * 0.16, s * 0.1);
+  },
+  garage(ctx, { cx, left, top, s, tile }) {
+    rect(ctx, "#252d30", left + s * 0.08, top + s * 0.3, s * 0.84, s * 0.54);
+    rect(ctx, PALETTE.hazard, left + s * 0.08, top + s * 0.26, s * 0.84, s * 0.07);
+    rect(ctx, "#171d20", left + s * 0.18, top + s * 0.44, s * 0.64, s * 0.4);
+    for (const y of [0.52, 0.62, 0.72]) line(ctx, Math.max(1, tile * 0.035), "#7e8a88", [[left + s * 0.2, top + s * y], [left + s * 0.8, top + s * y]]);
+    line(ctx, Math.max(2, tile * 0.08), "#d7dcd4", [[cx + s * 0.05, top + s * 0.16], [cx + s * 0.36, top + s * 0.16]]);
+  },
   warehouse(ctx, { left, top, s }) {
     rect(ctx, "#343e42", left + s * 0.1, top + s * 0.2, s * 0.8, s * 0.58);
     for (let i = 1; i <= 3; i++) line(ctx, 1, "#aeb6b4", [[left + s * (0.1 + i * 0.2), top + s * 0.22], [left + s * (0.1 + i * 0.2), top + s * 0.75]]);

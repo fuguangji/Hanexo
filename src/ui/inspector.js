@@ -10,6 +10,7 @@ import { el } from "./dom.js";
 import { renderNodeInfo, renderTileInfo } from "./map-info.js";
 import { buildingIcon } from "./building-icons.js";
 import { icon } from "./icons.js";
+import { unitType } from "../data/units.js";
 
 export function createInspector({ root, card, title, transferSection, transferForm, getWorld, notify, onWorldChange = () => {}, onClose = () => {} }) {
   let signature = "";
@@ -45,7 +46,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
     if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0])]);
     if (selected.building) {
       const b = selected.building;
-      return JSON.stringify(["building", b.id, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp), b.training && Math.floor(b.training.progress),
+      return JSON.stringify(["building", b.id, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp), b.training && [b.training.kind, Math.floor(b.training.progress)],
         b.cd > 0, Math.round(b.load * 100), world.powers[b.owner].satisfaction.toFixed(2), b.jobs.map(job => [job.recipeId, job.allocation, job.state, Math.floor(job.progress * 4)])]);
     }
     if (selected.node) return JSON.stringify(["node", selected.node.id, Math.floor(selected.node.amount), world.structures.length]);
@@ -85,6 +86,13 @@ export function createInspector({ root, card, title, transferSection, transferFo
     detail.title = "傷害 · 射程 · 間隔";
     detail.append(icon("clock", 16), el("span", "", `${first.damage} · ${first.range} · ${first.cooldown}s`));
     root.append(detail);
+    if (units.length === 1 && first.kind) {
+      const stats = unitType(first.kind);
+      const extra = el("p", "stat-line");
+      extra.title = "護甲 · 速度 · 兵力額度";
+      extra.append(icon("defense", 16), el("span", "", `${stats.role}　甲 ${first.armor} · 速 ${first.speed} · 額度 ${first.supply}`));
+      root.append(extra);
+    }
     if (units.some(unit => unit.stun > 0)) root.append(el("p", "status-line warn", "癱瘓中"));
   }
 

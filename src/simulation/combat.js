@@ -1,6 +1,7 @@
 import { BUILDING_DEFINITIONS } from "./economy.js";
 import { isWalkable, setCellOwner } from "./grid.js";
 import { policyActive } from "./tech.js";
+import { DEFAULT_UNIT, UNIT_TYPES, unitLabel, unitType } from "../data/units.js";
 
 /**
  * 地面戰鬥。所有血量、傷害、射速、成本皆為原型暫定值（設計表沒有給數字）。
@@ -8,10 +9,13 @@ import { policyActive } from "./tech.js";
  * 範圍：單位交戰、地面攻擊站（火焰噴射器、電池發射器、鐵刺城牆、EMP 機、槍砲、弩）、建築被摧毀。
  * 對空（防空塔、機場、飛機）尚未實作。
  */
-export const UNIT_STATS = { hp: 100, damage: 6, range: 3, cooldown: 0.8, armor: 0 };
-export const TRAIN_COST = { wood: 30, iron: 20 };
-export const TRAIN_SECONDS = 12;
-export const UNIT_CAP = 14;
+export { UNIT_TYPES };
+/** 基本步兵（總部訓練）的數值與成本，保留給既有程式與測試使用。 */
+export const UNIT_STATS = UNIT_TYPES[DEFAULT_UNIT];
+export const TRAIN_COST = UNIT_STATS.cost;
+export const TRAIN_SECONDS = UNIT_STATS.seconds;
+/** 兵力上限：以單位的 supply 額度計算（步兵 1、輕型戰車 2、重型戰車 4）。 */
+export const UNIT_CAP = 24;
 
 export const buildingMaxHp = type => BUILDING_DEFINITIONS[type]?.hp ?? 160;
 export const buildingArmor = type => BUILDING_DEFINITIONS[type]?.armor ?? 1;
@@ -26,10 +30,11 @@ export const WIRE = BUILDING_DEFINITIONS.razorWire.contact;
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const opponent = owner => (owner === "player" ? "enemy" : "player");
 
-export function createUnit(id, name, x, y, owner = "player") {
+export function createUnit(id, name, x, y, owner = "player", kind = DEFAULT_UNIT) {
+  const stats = unitType(kind);
   return {
-    id, name, x, y, owner, hp: UNIT_STATS.hp, maxHp: UNIT_STATS.hp, state: "idle", path: [], moveProgress: 0,
-    damage: UNIT_STATS.damage, range: UNIT_STATS.range, cooldown: UNIT_STATS.cooldown, armor: UNIT_STATS.armor,
+    id, name, kind, x, y, owner, hp: stats.hp, maxHp: stats.hp, state: "idle", path: [], moveProgress: 0,
+    damage: stats.damage, range: stats.range, cooldown: stats.cooldown, armor: stats.armor, speed: stats.speed, supply: stats.supply,
     cd: 0, stun: 0, slow: 0, frozen: 0, mission: null
   };
 }
@@ -154,7 +159,7 @@ export function advanceCombat(world, dt) {
     const target = nearestTarget(world, unit.owner, unit, unit.range);
     if (!target) continue;
     unit.cd = unit.cooldown;
-    addEffect(world, unit, target, "unit");
+    addEffect(world, unit, target, unit.kind && unit.kind !== DEFAULT_UNIT ? unit.kind : "unit");
     damageEntity(world, target, unit.damage, 0);
   }
   for (const building of [...world.structures]) {
@@ -167,33 +172,63 @@ export function advanceCombat(world, dt) {
   }
 }
 
-// ---------- 單位訓練（總部） ----------
+// ---------- 單位生產（總部訓練步兵；單位工廠生產軍事單位） ----------
 export function unitCount(world, owner) {
   return world.units.filter(unit => unit.owner === owner).length;
 }
 
-export function trainUnit(world, owner) {
-  const hq = world.structures.find(item => item.id === `hq-${owner}`);
+/** 已佔用的兵力額度（含正在生產中的單位）。 */
+export function supplyUsed(world, owner) {
+  const fielded = world.units.filter(unit => unit.owner === owner).reduce((sum, unit) => sum + (unit.supply ?? 1), 0);
+  const queued = world.structures.filter(item => item.owner === owner && item.training)
+    .reduce((sum, item) => sum + unitType(item.training.kind).supply, 0);
+  return fielded + queued;
+}
+
+/** 這座建築能生產哪些單位（總部：步兵；單位工廠：定義裡的 units）。 */
+export function producibleUnits(type) {
+  if (type === "hq") return [DEFAULT_UNIT];
+  return BUILDING_DEFINITIONS[type]?.units ?? [];
+}
+
+/** 在指定建築開始生產一個單位；成本由所屬陣營的總部庫存支付。 */
+export function startUnitProduction(world, buildingId, kind) {
+  const building = world.structures.find(item => item.id === buildingId);
+  if (!building || building.hp <= 0) return { ok: false, reason: "找不到建築。" };
+  if (!producibleUnits(building.type).includes(kind)) return { ok: false, reason: "這座建築無法生產該單位。" };
+  const hq = world.structures.find(item => item.id === `hq-${building.owner}`);
   if (!hq || hq.hp <= 0) return { ok: false, reason: "找不到總部。" };
-  if (hq.training) return { ok: false, reason: "總部正在訓練單位。" };
-  if (unitCount(world, owner) >= UNIT_CAP) return { ok: false, reason: `單位數量已達上限（${UNIT_CAP}）。` };
-  const missing = Object.entries(TRAIN_COST).filter(([resource, amount]) => (hq.inventory[resource] || 0) + 1e-9 < amount);
+  if (building.training) return { ok: false, reason: building.type === "hq" ? "總部正在訓練單位。" : "工廠正在生產單位。" };
+  const stats = unitType(kind);
+  if (supplyUsed(world, building.owner) + stats.supply > UNIT_CAP) return { ok: false, reason: `單位數量已達上限（${UNIT_CAP}）。` };
+  const missing = Object.entries(stats.cost).filter(([resource, amount]) => (hq.inventory[resource] || 0) + 1e-9 < amount);
   if (missing.length) return { ok: false, reason: "總部庫存不足。", missing };
-  for (const [resource, amount] of Object.entries(TRAIN_COST)) hq.inventory[resource] -= amount;
-  hq.training = { progress: 0, duration: TRAIN_SECONDS };
+  for (const [resource, amount] of Object.entries(stats.cost)) hq.inventory[resource] -= amount;
+  building.training = { kind, progress: 0, duration: stats.seconds };
   return { ok: true };
 }
 
+/** 總部訓練基本步兵（舊介面，教學與敵方 AI 使用）。 */
+export function trainUnit(world, owner) {
+  return startUnitProduction(world, `hq-${owner}`, DEFAULT_UNIT);
+}
+
+/** 單位工廠的生產進度；電網供電不足時依比例變慢，完全斷電則停工。 */
 export function advanceTraining(world, dt) {
-  for (const hq of world.structures) {
-    if (hq.type !== "hq" || !hq.training) continue;
-    hq.training.progress += dt;
-    if (hq.training.progress < hq.training.duration) continue;
-    const spot = freeSpotNear(world, hq);
-    if (!spot) { hq.training.progress = hq.training.duration; continue; }
+  for (const building of world.structures) {
+    const training = building.training;
+    if (!training) continue;
+    const powered = BUILDING_DEFINITIONS[building.type]?.power;
+    const satisfaction = powered ? (world.powers?.[building.owner]?.satisfaction ?? 1) : 1;
+    building.blockedReason = powered && satisfaction <= 1e-9 ? "電力不足" : null;
+    training.progress = Math.min(training.duration, training.progress + dt * satisfaction);
+    if (training.progress < training.duration) continue;
+    const spot = freeSpotNear(world, building);
+    if (!spot) { building.blockedReason = "出口被堵住"; continue; }
     const id = `unit-${world.nextEntityId++}`;
-    world.units.push(createUnit(id, hq.owner === "player" ? "步兵小隊" : "敵方步兵", spot.x, spot.y, hq.owner));
-    hq.training = null;
+    world.units.push(createUnit(id, unitLabel(training.kind, building.owner), spot.x, spot.y, building.owner, training.kind));
+    building.training = null;
+    building.blockedReason = null;
   }
 }
 

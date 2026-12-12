@@ -28,7 +28,7 @@ export function createWorld({ enemyAI = false, seed = DEFAULT_SEED } = {}) {
     winner: null,
     nextEntityId: 1,
     cells: null,
-    units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y)),
+    units: MAP_UNITS.map(unit => createUnit(unit.id, unit.name, unit.x, unit.y, "player", unit.kind)),
     structures: MAP_STRUCTURES.map(item => makeBuilding(item.id, item.type, item.owner, item.x, item.y, item.inventory || {}, item.label || null)),
     resourceNodes: [],
     transferOrders: [],
@@ -365,7 +365,7 @@ function advanceUnits(world, dt) {
       continue;
     }
     if (unit.stun > 0) continue;
-    unit.moveProgress += unit.slow > 0 ? dt * 0.5 : dt;
+    unit.moveProgress += dt * (unit.speed ?? 1) * (unit.slow > 0 ? 0.5 : 1);
     while (unit.moveProgress >= MOVE_INTERVAL && unit.path.length) {
       unit.moveProgress -= MOVE_INTERVAL;
       const next = unit.path[0];
@@ -411,7 +411,8 @@ function powerDemand(world, building, definition) {
     if (extractor.inputs && !hasInputs(building.inventory, extractor.inputs)) return 0;
     return definition.power * powerFactor(viewOf(world, building), building.type);
   }
-  const active = building.jobs.some(job => job.allocation > 0 && job.state !== "缺少原料" && job.state !== "庫存空間不足");
+  const active = building.jobs.some(job => job.allocation > 0 && job.state !== "缺少原料" && job.state !== "庫存空間不足")
+    || Boolean(definition.units && building.training);
   return active ? definition.power * powerFactor(viewOf(world, building), building.type) : 0;
 }
 

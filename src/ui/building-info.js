@@ -7,7 +7,8 @@ import {
   addProductionJob, removeProductionJob, adjustProductionAllocation, setBuildingOutput, getBuildingDefinitions,
   getRecipeDefinitions, getResourceDefinitions, getExtractionInfo
 } from "../simulation/world.js";
-import { STATION_WEAPONS, TRAIN_COST, TRAIN_SECONDS, UNIT_CAP, WIRE, trainUnit, unitCount, weaponsFor } from "../simulation/combat.js";
+import { STATION_WEAPONS, UNIT_CAP, WIRE, producibleUnits, startUnitProduction, supplyUsed, weaponsFor } from "../simulation/combat.js";
+import { unitType } from "../data/units.js";
 import { generatorSpec, powerFactor } from "../simulation/tech.js";
 import { el, formatAmount, inventoryTotal } from "./dom.js";
 import { icon } from "./icons.js";
@@ -45,7 +46,7 @@ export function renderBuildingInfo(ctx, world, building) {
   }
 
   renderUpgrade(ctx, building);
-  if (building.type === "hq") renderTraining(ctx, world, building);
+  if (producibleUnits(building.type).length && building.owner === "player") renderTraining(ctx, world, building);
   renderExtraction(ctx, world, building);
   renderBuildingRole(ctx, world, building);
   if (building.recipes.length) renderFactory(ctx, building);
@@ -72,28 +73,50 @@ function renderUpgrade(ctx, building) {
   ctx.root.append(row);
 }
 
+/** 單位生產：總部（步兵）與單位工廠共用；一次生產一個，成本由總部庫存支付。 */
 function renderTraining(ctx, world, building) {
   const { root, notify, onWorldChange, refresh } = ctx;
-  const row = el("div", "action-row");
-  const count = unitCount(world, "player");
+  const resources = getResourceDefinitions();
+  const costText = cost => Object.entries(cost).map(([r, n]) => `${resources[r]?.label || r} ${n}`).join("、");
+  const head = el("div", "action-row");
+  head.append(icon("train", 18), el("span", "muted-copy", `兵力 ${supplyUsed(world, "player")} / ${UNIT_CAP}`));
+  root.append(head);
+
   if (building.training) {
-    row.append(icon("train", 18), el("span", "", `${Math.floor(building.training.progress)} / ${TRAIN_SECONDS}`));
-  } else {
-    const button = el("button", "icon-button small", "");
+    const stats = unitType(building.training.kind);
+    const row = el("div", "unit-progress");
+    row.append(el("span", "unit-glyph", stats.glyph), el("span", "", `${stats.label}　${Math.floor(building.training.progress)} / ${building.training.duration}s`));
+    const bar = el("span", "capacity-meter");
+    const fill = el("span", "capacity-fill");
+    fill.style.width = `${(building.training.progress / building.training.duration) * 100}%`;
+    bar.append(fill);
+    row.append(bar);
+    if (building.blockedReason) row.append(el("span", "status-line warn", building.blockedReason));
+    root.append(row);
+    return;
+  }
+  const list = el("div", "unit-list");
+  for (const kind of producibleUnits(building.type)) {
+    const stats = unitType(kind);
+    const button = el("button", "unit-button", "");
     button.type = "button";
-    button.setAttribute("aria-label", "訓練步兵");
-    button.title = `訓練步兵（${Object.entries(TRAIN_COST).map(([r, n]) => `${getResourceDefinitions()[r].label} ${n}`).join("、")}）`;
-    button.append(icon("train", 18));
+    button.title = `${stats.label}（${costText(stats.cost)}，${stats.seconds} 秒）\n${stats.note}`;
+    button.setAttribute("aria-label", `生產${stats.label}`);
+    button.append(
+      el("span", "unit-glyph", stats.glyph),
+      el("span", "unit-name", stats.label),
+      el("span", "unit-stats", `HP ${stats.hp}・攻 ${stats.damage}・射 ${stats.range}・甲 ${stats.armor}`),
+      el("span", "unit-cost", `${costText(stats.cost)}・${stats.seconds}s・額度 ${stats.supply}`)
+    );
     button.addEventListener("click", () => {
-      const result = trainUnit(ctx.getWorld(), "player");
+      const result = startUnitProduction(ctx.getWorld(), building.id, kind);
       if (!result.ok) notify(result.reason);
       onWorldChange();
       refresh(true);
     });
-    row.append(button);
+    list.append(button);
   }
-  row.append(el("span", "muted-copy", `${count} / ${UNIT_CAP}`));
-  root.append(row);
+  root.append(list);
 }
 
 function renderExtraction(ctx, world, building) {
