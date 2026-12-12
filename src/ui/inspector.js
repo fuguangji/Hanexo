@@ -43,7 +43,7 @@ export function createInspector({ root, card, title, transferSection, transferFo
   }
 
   function signatureOf(world, selected) {
-    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0])]);
+    if (selected.units.length) return JSON.stringify(["units", selected.units.map(unit => [unit.id, Math.floor(unit.hp), unit.state, unit.stun > 0, unit.ammo])]);
     if (selected.building) {
       const b = selected.building;
       return JSON.stringify(["building", b.id, b.inventory, b.reservedIncoming, b.blockedReason, b.output, Math.ceil(b.hp), b.training && [b.training.kind, Math.floor(b.training.progress)],
@@ -92,6 +92,15 @@ export function createInspector({ root, card, title, transferSection, transferFo
       extra.title = "護甲 · 速度 · 兵力額度";
       extra.append(icon("defense", 16), el("span", "", `${stats.role}　甲 ${first.armor} · 速 ${first.speed} · 額度 ${first.supply}`));
       root.append(extra);
+    }
+    const shooters = units.filter(unit => unit.ammoType && unit.owner !== "enemy");
+    if (shooters.length) {
+      const have = shooters.reduce((sum, unit) => sum + unit.ammo, 0);
+      const max = shooters.reduce((sum, unit) => sum + unit.maxAmmo, 0);
+      const ammo = el("p", have === 0 ? "stat-line status-line warn" : "stat-line");
+      ammo.title = "彈藥：靠近存有榴彈的總部或倉庫（3 格內）會自動補給";
+      ammo.append(icon("munitions", 16), el("span", "", `榴彈 ${have} / ${max}${have === 0 ? "　需補給" : ""}`));
+      root.append(ammo);
     }
     if (units.some(unit => unit.stun > 0)) root.append(el("p", "status-line warn", "癱瘓中"));
   }

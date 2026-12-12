@@ -35,6 +35,7 @@ export function createUnit(id, name, x, y, owner = "player", kind = DEFAULT_UNIT
   return {
     id, name, kind, x, y, owner, hp: stats.hp, maxHp: stats.hp, state: "idle", path: [], moveProgress: 0,
     damage: stats.damage, range: stats.range, cooldown: stats.cooldown, armor: stats.armor, speed: stats.speed, supply: stats.supply,
+    ammoType: stats.ammoType ?? null, ammo: stats.maxAmmo ?? 0, maxAmmo: stats.maxAmmo ?? 0,
     cd: 0, stun: 0, slow: 0, frozen: 0, mission: null
   };
 }
@@ -148,6 +149,27 @@ function advanceWire(world, building, dt) {
   }
 }
 
+/** 需要彈藥的單位；敵方 AI 暫不受彈藥限制（它還不會自己經營彈藥生產線）。 */
+export function isAmmoLimited(unit) {
+  return Boolean(unit.ammoType) && unit.owner !== "enemy";
+}
+
+export const RESUPPLY_RANGE = 3;
+
+/** 靠近己方存有該彈藥的建築時，從其庫存補滿彈藥。 */
+function resupplyUnit(world, unit) {
+  if (!isAmmoLimited(unit) || unit.ammo >= unit.maxAmmo) return;
+  for (const building of world.structures) {
+    if (building.owner !== unit.owner || building.hp <= 0) continue;
+    const stock = Math.floor(building.inventory?.[unit.ammoType] || 0);
+    if (stock < 1 || Math.max(Math.abs(building.x - unit.x), Math.abs(building.y - unit.y)) > RESUPPLY_RANGE) continue;
+    const take = Math.min(stock, unit.maxAmmo - unit.ammo);
+    building.inventory[unit.ammoType] -= take;
+    unit.ammo += take;
+    if (unit.ammo >= unit.maxAmmo) return;
+  }
+}
+
 export function advanceCombat(world, dt) {
   world.effects = world.effects.filter(effect => (effect.ttl -= dt) > 0);
   for (const unit of [...world.units]) {
@@ -155,9 +177,14 @@ export function advanceCombat(world, dt) {
     unit.stun = Math.max(0, unit.stun - dt);
     unit.slow = Math.max(0, unit.slow - dt);
     unit.frozen = Math.max(0, unit.frozen - dt);
-    if (unit.hp <= 0 || unit.stun > 0 || unit.cd > 0) continue;
+    if (unit.hp <= 0) continue;
+    resupplyUnit(world, unit);
+    if (unit.stun > 0 || unit.cd > 0) continue;
+    const limited = isAmmoLimited(unit);
+    if (limited && unit.ammo < 1) continue;
     const target = nearestTarget(world, unit.owner, unit, unit.range);
     if (!target) continue;
+    if (limited) unit.ammo -= 1;
     unit.cd = unit.cooldown;
     addEffect(world, unit, target, unit.kind && unit.kind !== DEFAULT_UNIT ? unit.kind : "unit");
     damageEntity(world, target, unit.damage, 0);

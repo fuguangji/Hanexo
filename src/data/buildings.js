@@ -85,6 +85,9 @@ const RAW_DEFINITIONS = {
   // 軍火
   arrowFactory: factory("製箭工廠", "箭", "#d3b57c", { wood: 70, stone: 50, iron: 15 }, ["arrow", "armorPiercingArrow", "steelArrow"], { category: "munitions" }),
   ammoFactory: factory("彈藥工廠", "彈", "#e3c17b", { wood: 70, stone: 60, iron: 25, copper: 10 }, ["bullet", "steelBullet"], { category: "munitions" }),
+  shellFactory: factory("榴彈工廠", "榴", "#d8a060", { stone: 70, iron: 30, copper: 20, steel: 30 }, ["shell", "airBomb", "decoy"], { category: "munitions", power: 5 }),
+  ordnanceFactory: factory("軍械工廠", "械", "#b0a8c8", { stone: 80, iron: 30, copper: 40, steel: 40 },
+    ["opticalGuide", "radioGuide", "thermalGuide", "delayFuse", "commsModule", "highExplosive", "armorPiercingModule", "fragmentation", "thermobaric", "empModule"], { category: "munitions", power: 6, capacity: 1500 }),
   samFactory: factory("防空導彈工廠", "導", "#e0836a", { stone: 60, iron: 30, copper: 30, steel: 40 }, ["missile"], { category: "munitions", power: 6 }),
   uraniumShellFactory: factory("鈾彈工廠", "鈾", "#b8e08a", { stone: 80, copper: 20, steel: 50 }, ["uraniumShell"], { category: "munitions", power: 6 }),
   airMissileFactory: factory("空戰導彈工廠", "空", "#e0a06a", { stone: 80, copper: 30, steel: 50 }, ["airMissile"], { category: "munitions", power: 6 }),

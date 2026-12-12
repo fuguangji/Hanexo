@@ -169,3 +169,43 @@ test("second-tier industrial goods chain from raw resources (coal from mines, ga
   assert.deepEqual(RECIPES.explosive.inputs, { fuel: 1 });
   assert.ok(RECIPES.steelCoal.inputs.coal && RECIPES.steelCoal.inputs.iron);
 });
+
+test("tanks and artillery spend shells, run dry, and resupply near a depot holding shells", () => {
+  const world = rich();
+  const hq = getHQ(world);
+  hq.inventory.shell = 0;
+  const gun = createUnit("g", "大砲", 30, 25, "player", "artillery");
+  const dummy = createUnit("d", "敵", 36, 25, "enemy");
+  dummy.hp = dummy.maxHp = 100000;
+  world.units.push(gun, dummy);
+  run(world, 30);
+  assert.equal(gun.ammo, 0, "fired all 6 shells");
+  assert.equal(dummy.hp, 100000 - 6 * (UNIT_TYPES.artillery.damage - 0));
+  const hpAfter = dummy.hp;
+  run(world, 10);
+  assert.equal(dummy.hp, hpAfter, "no shells, no fire");
+  gun.x = hq.x + 1; gun.y = hq.y;
+  hq.inventory.shell = 4;
+  run(world, 0.2);
+  assert.equal(gun.ammo, 4);
+  assert.equal(hq.inventory.shell, 0);
+});
+
+test("infantry never needs ammo and enemy units are exempt", () => {
+  assert.equal(createUnit("a", "x", 1, 1).ammoType, null);
+  const world = rich();
+  const foe = createUnit("e", "敵方戰車", 30, 25, "enemy", "lightTank");
+  const target = createUnit("p", "我", 33, 25, "player");
+  target.hp = target.maxHp = 100000;
+  world.units.push(foe, target);
+  run(world, 30);
+  assert.ok(target.hp < 100000 - 12 * 5, "more than 12 shots fired");
+});
+
+test("ammo and module recipes exist and chain from second-tier goods", () => {
+  assert.deepEqual(Object.keys(RECIPES.shell.inputs).sort(), ["highExplosive", "propellant", "steel"]);
+  const factories = ["shellFactory", "ordnanceFactory"].map(type => BUILDING_DEFINITIONS[type]);
+  assert.ok(factories.every(Boolean));
+  const made = new Set(Object.values(RECIPES).flatMap(recipe => Object.keys(recipe.outputs)));
+  for (const item of ["shell", "airBomb", "decoy", "highExplosive", "thermobaric", "empModule", "radioGuide", "commsModule"]) assert.ok(made.has(item), item);
+});
